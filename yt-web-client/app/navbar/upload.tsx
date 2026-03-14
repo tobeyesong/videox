@@ -391,40 +391,49 @@ export default function Upload() {
 
       {toast ? (
         <div className="pointer-events-none fixed inset-x-0 top-20 z-40 flex justify-end px-5 sm:px-6 lg:px-8">
-          <div className="pointer-events-auto w-full max-w-sm rounded-[1.35rem] border border-line/80 bg-surface-strong/95 p-4 shadow-panel backdrop-blur-sm">
-            <div className="flex items-start gap-3">
-              <StatusBadge tone={toast.tone}>{toast.label}</StatusBadge>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-foreground">{toast.title}</p>
-                <p className="mt-1 text-sm leading-6 text-muted">{toast.detail}</p>
-                <div className="mt-3 flex items-center gap-3 text-sm font-medium">
-                  {toast.action === "watch" && toast.watchFilename ? (
-                    <Link
-                      href={{ pathname: "/watch", query: { v: toast.watchFilename } }}
-                      className="text-brand-ink hover:text-brand"
-                    >
-                      Watch now
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDrawerOpen(true);
-                        setToast(null);
-                      }}
-                      className="text-brand-ink hover:text-brand"
-                    >
-                      View uploads
-                    </button>
-                  )}
+          <div className="pointer-events-auto w-full max-w-md rounded-[1.35rem] border border-line/80 bg-surface-strong/95 p-4 shadow-panel backdrop-blur-sm">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge
+                  tone={toast.tone}
+                  className="px-3 py-1.5 normal-case tracking-normal text-xs"
+                >
+                  {toast.label}
+                </StatusBadge>
+                <p className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                  {toast.title}
+                </p>
+              </div>
+
+              <p className="text-sm leading-6 text-muted">{toast.detail}</p>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium">
+                {toast.action === "watch" && toast.watchFilename ? (
+                  <Link
+                    href={{ pathname: "/watch", query: { v: toast.watchFilename } }}
+                    className="text-brand-ink hover:text-brand"
+                  >
+                    Watch now
+                  </Link>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => setToast(null)}
-                    className="text-muted hover:text-foreground"
+                    onClick={() => {
+                      setIsDrawerOpen(true);
+                      setToast(null);
+                    }}
+                    className="text-brand-ink hover:text-brand"
                   >
-                    Dismiss
+                    View uploads
                   </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setToast(null)}
+                  className="text-muted hover:text-foreground"
+                >
+                  Dismiss
+                </button>
               </div>
             </div>
           </div>
