@@ -16,33 +16,6 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const pipelineSteps = [
-  {
-    name: "Authenticate",
-    detail: "Firebase Auth gates the upload flow and keeps each upload tied back to the right user context.",
-  },
-  {
-    name: "Issue signed URL",
-    detail: "The browser receives a short-lived upload URL so large files never have to proxy through the app server.",
-  },
-  {
-    name: "Store raw upload",
-    detail: "The original object lands in Cloud Storage first, keeping ingest durable while the UI stays responsive.",
-  },
-  {
-    name: "Pull and transcode",
-    detail: "Pub/Sub and Cloud Run workers claim jobs, retry safely, and produce a processed playback artifact.",
-  },
-  {
-    name: "Track state",
-    detail: "Firestore records queued, processing, ready, and failed states so the interface can stay honest.",
-  },
-  {
-    name: "Play the result",
-    detail: "The watch page streams the processed object directly from Cloud Storage once the pipeline completes.",
-  },
-];
-
 const toneAccentClassNames: Record<StatusTone, string> = {
   brand: "bg-brand",
   ready: "bg-ready",
@@ -330,47 +303,6 @@ export default async function Home() {
         </div>
       </section>
 
-      <section id="architecture" className="mt-12 scroll-mt-24">
-        <div className="rounded-[2rem] border border-line/80 bg-surface-strong p-6 shadow-card sm:p-8">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-3xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted">
-                Pipeline Foundations
-              </p>
-              <h2 className="mt-3 font-display text-3xl tracking-[-0.03em] text-foreground sm:text-4xl">
-                The interface now mirrors the actual processing lifecycle.
-              </h2>
-              <p className="mt-4 text-sm leading-7 text-muted sm:text-base">
-                Repeat uploads, visible state chips, pull workers, and shorter signed URLs all map
-                directly to the screens you are using.
-              </p>
-            </div>
-
-            <div className="rounded-[1.5rem] border border-line/80 bg-background px-4 py-3 text-sm leading-6 text-muted">
-              <span className="font-semibold text-foreground">Current foundation:</span> repeatable
-              uploads, explicit state handling, and pull-worker processing.
-            </div>
-          </div>
-
-          <ol className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-            {pipelineSteps.map((step, index) => (
-              <li
-                key={step.name}
-                className="rounded-[1.5rem] border border-line/75 bg-background p-4"
-              >
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand-ink">
-                  {index + 1}
-                </span>
-                <h3 className="mt-4 text-lg font-semibold tracking-tight text-foreground">
-                  {step.name}
-                </h3>
-                <p className="mt-3 text-sm leading-6 text-muted">{step.detail}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
       <section className="mt-12">
         <div className="rounded-[2.25rem] border border-line/80 bg-surface px-6 py-8 shadow-panel sm:px-8 sm:py-10 lg:px-10">
           <p className="text-xs font-semibold uppercase tracking-[0.28em] text-brand-ink">
@@ -391,10 +323,10 @@ export default async function Home() {
               Go to upload controls
             </Link>
             <Link
-              href="#architecture"
+              href="#library"
               className="rounded-full border border-line-strong bg-surface-strong px-5 py-3 text-sm font-semibold text-foreground shadow-card hover:-translate-y-0.5"
             >
-              Review the pipeline
+              Browse the feed
             </Link>
           </div>
         </div>
