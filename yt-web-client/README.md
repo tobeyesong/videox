@@ -11,7 +11,7 @@ Next.js 16 frontend for VideoX.
 - Calls the `getVideos` Firebase callable in `us-west1`
 - Uploads the selected video directly from the browser to Cloud Storage with the signed URL
 - Renders a basic home feed of processed videos
-- Renders a watch page player from the `?v=` query param
+- Renders a watch page player from the `?v=` query param and processed bucket config
 
 ## Current Routes
 
@@ -45,6 +45,7 @@ Required values:
 Optional:
 
 - `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID`
+- `NEXT_PUBLIC_PROCESSED_VIDEO_BUCKET` if your processed output bucket is not `tpl-processed-videos`
 
 If the required values are missing, sign-in and upload attempts will fail fast and surface an error message in the UI.
 
@@ -56,6 +57,46 @@ npm run dev
 ```
 
 Then open [http://localhost:3000](http://localhost:3000).
+
+## Cloud Run Deployment
+
+Build the image from `yt-web-client/`. The Dockerfile expects the Firebase web config as build arguments so the public client bundle is compiled with the right values.
+
+```bash
+set -a
+source .env.local
+set +a
+
+docker build \
+  --build-arg NEXT_PUBLIC_FIREBASE_API_KEY \
+  --build-arg NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN \
+  --build-arg NEXT_PUBLIC_FIREBASE_PROJECT_ID \
+  --build-arg NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET \
+  --build-arg NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID \
+  --build-arg NEXT_PUBLIC_FIREBASE_APP_ID \
+  --build-arg NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID \
+  --build-arg NEXT_PUBLIC_PROCESSED_VIDEO_BUCKET \
+  -t us-central1-docker.pkg.dev/$PROJECT_ID/yt-web-client-repo/yt-web-client .
+```
+
+Push and deploy:
+
+```bash
+docker push us-central1-docker.pkg.dev/$PROJECT_ID/yt-web-client-repo/yt-web-client
+
+gcloud run deploy yt-web-client \
+  --image us-central1-docker.pkg.dev/$PROJECT_ID/yt-web-client-repo/yt-web-client \
+  --region=us-central1 \
+  --allow-unauthenticated \
+  --port=8080
+```
+
+After the first deploy, add the Cloud Run URL to Firebase Auth authorized domains or Google sign-in will fail.
+
+## GitHub Actions Deployment
+
+The repository now includes a GitHub Actions workflow at `.github/workflows/deploy-yt-web-client.yml`.
+Pushes to `main` that touch `yt-web-client/` will build a Linux `amd64` image, push it to Artifact Registry, and deploy `yt-web-client` to Cloud Run using Workload Identity Federation.
 
 ## Upload Flow
 

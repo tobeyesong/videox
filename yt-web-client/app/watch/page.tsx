@@ -16,7 +16,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const videoPrefix = "https://storage.googleapis.com/tpl-processed-videos/";
+const processedVideoBucketName =
+  process.env.NEXT_PUBLIC_PROCESSED_VIDEO_BUCKET || "tpl-processed-videos";
+const videoPrefix = `https://storage.googleapis.com/${processedVideoBucketName}/`;
 
 type VideoFeedResult = {
   videos: Video[];
