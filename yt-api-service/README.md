@@ -66,8 +66,9 @@ npm run deploy:generate-upload-url -- --project videox-2a530
 ## Signed Upload Function
 
 - `generateUploadUrl` is a v2 callable in `us-west1`.
-- It requires Firebase Authentication and returns a 15-minute v4 signed URL plus the generated file name.
+- It requires Firebase Authentication and returns a 1-minute v4 signed URL plus the generated file name.
 - The raw upload bucket defaults to `tpl-raw-videos`. Override it with the `RAW_VIDEO_BUCKET` environment variable if your bucket name differs.
+- Override the default signed URL lifetime with `UPLOAD_URL_TTL_MS` if needed.
 
 ## Required GCP Permissions
 

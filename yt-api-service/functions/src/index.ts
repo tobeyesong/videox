@@ -9,7 +9,24 @@ initializeApp();
 const firestore = getFirestore();
 const storage = new Storage();
 
+function getPositiveNumberEnv(name: string, fallbackValue: number) {
+  const rawValue = process.env[name];
+
+  if (!rawValue) {
+    return fallbackValue;
+  }
+
+  const parsedValue = Number(rawValue);
+
+  if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
+    throw new Error(`${name} must be a positive number. Received "${rawValue}".`);
+  }
+
+  return parsedValue;
+}
+
 const rawVideoBucketName = process.env.RAW_VIDEO_BUCKET || "tpl-raw-videos";
+const signedUploadUrlTtlMs = getPositiveNumberEnv("UPLOAD_URL_TTL_MS", 60 * 1000);
 const videoCollectionId = "videos";
 const fileExtensionPattern = /^[a-z0-9]+$/i;
 
@@ -80,7 +97,7 @@ export const generateUploadUrl = onCall(
     const [url] = await bucket.file(fileName).getSignedUrl({
       version: "v4",
       action: "write",
-      expires: Date.now() + 15 * 60 * 1000,
+      expires: Date.now() + signedUploadUrlTtlMs,
     });
 
     logger.info("generateUploadUrl succeeded", {

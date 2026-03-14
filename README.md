@@ -27,7 +27,7 @@ There is no root `package.json`. Each app/service is installed and run from its 
 2. The client calls the `generateUploadUrl` callable function in `us-west1`.
 3. Firebase Functions returns a short-lived signed `PUT` URL and generated file name.
 4. The browser uploads the raw video directly to Cloud Storage.
-5. The video-processing service consumes the upload event, claims the video in Firestore, transcodes it to a 360p output, uploads the processed file, and marks the video as `processed`.
+5. The video-processing service pulls upload events from Pub/Sub, claims the video in Firestore, transcodes it to a 360p output, uploads the processed file, and marks the video as `processed`.
 6. The web client fetches up to 10 videos from Firestore and links each one to the watch page.
 
 ## Project Status
@@ -82,6 +82,18 @@ npm run build
 npm run serve
 ```
 
+Required environment variables:
+
+- `VIDEO_PROCESSING_SUBSCRIPTION`: Pub/Sub subscription name for raw video events
+
+Optional environment variables:
+
+- `VIDEO_PROCESSING_DEAD_LETTER_TOPIC`: Topic used when retries are exhausted
+- `MAX_PROCESSING_ATTEMPTS`: Max processing attempts before dead-lettering or permanent failure, defaults to `5`
+- `SUBSCRIBER_MAX_MESSAGES`: Max in-flight messages for the worker, defaults to `1`
+- `SUBSCRIBER_MAX_STREAMS`: Max streaming pull connections, defaults to `1`
+- `PROCESSING_CLAIM_TTL_MS`: Time before a stale `processing` lease can be reclaimed, defaults to `900000`
+
 For local TypeScript execution, use:
 
 ```bash
@@ -98,7 +110,11 @@ gcloud run deploy video-processor --source ./video-processing-service
 ## Infrastructure Notes
 
 - The upload callable defaults to the raw bucket `tpl-raw-videos` unless `RAW_VIDEO_BUCKET` is set in Functions.
+- Signed upload URLs default to `60000` milliseconds unless `UPLOAD_URL_TTL_MS` is set in Functions.
 - The processor currently reads from `tpl-raw-videos` and writes processed outputs to `tpl-processed-videos`.
+- The processor now uses a Pub/Sub pull subscription instead of an HTTP push endpoint.
+- Cloud Run still needs an HTTP listener, so the processor exposes only `/healthz` while work happens in the background subscriber.
+- For Cloud Run deployment, keep at least one worker instance available and configure the service for background CPU, otherwise no subscriber will be connected when traffic is idle.
 - Direct browser uploads require CORS on the raw bucket. The repo includes a policy at `utils/gcs-cors.json`.
 - Local runs of the processor require Google Application Default Credentials with access to Cloud Storage and Firestore.
 - The processor uses Firestore transactions to ignore duplicate processing messages and store video status transitions.
