@@ -60,13 +60,13 @@ export default function Navbar() {
   }
 
   return (
-    <header className="border-b border-zinc-200 bg-white">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4">
+    <header className="border-b border-line/80 bg-surface/85 backdrop-blur-xl">
+      <div className="mx-auto flex w-full max-w-[76rem] items-center justify-between gap-4 px-5 py-4 sm:px-6 lg:px-8">
         <nav className="flex items-center gap-6">
-          <Link href="/" className="text-xl font-semibold text-zinc-900">
+          <Link href="/" className="text-xl font-semibold tracking-tight text-foreground">
             VideoX
           </Link>
-          <Link href="/watch" className="text-sm text-zinc-600 hover:text-zinc-900">
+          <Link href="/watch" className="text-sm font-medium text-muted hover:text-foreground">
             Watch
           </Link>
         </nav>
@@ -75,14 +75,14 @@ export default function Navbar() {
           {user ? (
             <>
               <Upload />
-              <span className="hidden text-sm text-zinc-700 md:inline">
+              <span className="hidden rounded-full border border-line-strong/70 bg-surface-strong px-3 py-2 text-sm text-foreground/80 shadow-card md:inline">
                 {user.displayName ?? user.email ?? "Signed in"}
               </span>
               <button
                 type="button"
                 onClick={handleSignOut}
                 disabled={isPending}
-                className="rounded-md bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-60"
+                className="rounded-full border border-line-strong/70 bg-surface-strong px-4 py-2 text-sm font-medium text-foreground disabled:opacity-60"
               >
                 {isPending ? "Working..." : "Sign out"}
               </button>
@@ -92,7 +92,7 @@ export default function Navbar() {
               type="button"
               onClick={handleGoogleSignIn}
               disabled={isPending}
-              className="rounded-md bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-60"
+              className="rounded-full bg-brand px-4 py-2.5 text-sm font-semibold text-white shadow-card disabled:opacity-60"
             >
               {isPending ? "Connecting..." : "Sign in with Google"}
             </button>
@@ -101,7 +101,9 @@ export default function Navbar() {
       </div>
 
       {authError ? (
-        <p className="mx-auto w-full max-w-6xl px-6 pb-3 text-sm text-red-600">{authError}</p>
+        <p className="mx-auto w-full max-w-[76rem] px-5 pb-4 text-sm text-danger sm:px-6 lg:px-8">
+          {authError}
+        </p>
       ) : null}
     </header>
   );
