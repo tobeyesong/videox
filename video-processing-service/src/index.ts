@@ -4,10 +4,11 @@ import {
   downloadRawVideo, 
   setupDirectories, 
   uploadProcessedVideo,
+  deleteRawVideoFromBucket,
   deleteRawVideo,
   deleteProcessedVideo
 } from './storage';
-import { claimVideoForProcessing, clearProcessingState, setVideo } from './firestore';
+import { claimVideoForProcessing, markVideoAsFailed, markVideoAsProcessed } from './firestore';
 
 setupDirectories();
 
@@ -80,9 +81,10 @@ app.post('/process-video', async (req, res) => {
     console.log(`Uploading ${outputFileName}...`);
     await uploadProcessedVideo(outputFileName);
 
-    await setVideo(videoId, {
-      filename: outputFileName,
-      status: 'processed',
+    await markVideoAsProcessed(videoId, outputFileName);
+
+    await deleteRawVideoFromBucket(inputFileName).catch((storageError) => {
+      console.error(`Error deleting raw video ${inputFileName}:`, storageError);
     });
     
     console.log('Video processing complete!');
@@ -91,8 +93,8 @@ app.post('/process-video', async (req, res) => {
   } catch (error) {
     console.error('Error processing video:', error);
 
-    await clearProcessingState(videoId).catch((firestoreError) => {
-      console.error(`Error clearing processing state for ${videoId}:`, firestoreError);
+    await markVideoAsFailed(videoId).catch((firestoreError) => {
+      console.error(`Error marking ${videoId} as failed:`, firestoreError);
     });
     
     return res.status(500).send('Error processing video.');

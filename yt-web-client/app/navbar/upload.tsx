@@ -1,17 +1,27 @@
 "use client";
 
-import { ChangeEvent, useId, useState } from "react";
+import { ChangeEvent, useId, useRef, useState } from "react";
 import { uploadVideo } from "@/lib/functions";
 
 export default function Upload() {
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [inputVersion, setInputVersion] = useState(0);
+
+  const resetInput = () => {
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+
+    setInputVersion((currentVersion) => currentVersion + 1);
+  };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.item(0);
-    event.target.value = "";
 
     if (file) {
+      resetInput();
       void handleUpload(file);
     }
   };
@@ -34,6 +44,8 @@ export default function Upload() {
   return (
     <>
       <input
+        key={inputVersion}
+        ref={inputRef}
         id={inputId}
         className="hidden"
         type="file"

@@ -9,12 +9,14 @@ if (getApps().length === 0) {
 
 const firestore = getFirestore();
 const videoCollectionId = 'videos';
+const processingClaimTtlMs = Number(process.env.PROCESSING_CLAIM_TTL_MS || 15 * 60 * 1000);
+type VideoStatus = 'processing' | 'processed' | 'failed';
 
 export interface Video {
   id?: string;
   uid?: string;
   filename?: string;
-  status?: 'processing' | 'processed';
+  status?: VideoStatus;
   title?: string;
   description?: string;
 }
@@ -23,8 +25,15 @@ function getVideoDocument(videoId: string) {
   return firestore.collection(videoCollectionId).doc(videoId);
 }
 
-export function setVideo(videoId: string, video: Video) {
-  return getVideoDocument(videoId).set(video, { merge: true });
+export function markVideoAsProcessed(videoId: string, filename: string) {
+  return getVideoDocument(videoId).set(
+    {
+      filename,
+      status: 'processed',
+      processingStartedAt: FieldValue.delete(),
+    },
+    { merge: true },
+  );
 }
 
 export async function claimVideoForProcessing(videoId: string, uid: string) {
@@ -33,8 +42,13 @@ export async function claimVideoForProcessing(videoId: string, uid: string) {
   return firestore.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(videoDocument);
     const status = snapshot.get('status') as Video['status'] | undefined;
+    const processingStartedAt = snapshot.get('processingStartedAt');
+    const hasActiveProcessingLease =
+      status === 'processing' &&
+      typeof processingStartedAt === 'number' &&
+      processingStartedAt > Date.now() - processingClaimTtlMs;
 
-    if (status !== undefined) {
+    if (status === 'processed' || hasActiveProcessingLease) {
       return false;
     }
 
@@ -44,6 +58,8 @@ export async function claimVideoForProcessing(videoId: string, uid: string) {
         id: videoId,
         uid,
         status: 'processing',
+        processingStartedAt: Date.now(),
+        filename: FieldValue.delete(),
       },
       { merge: true },
     );
@@ -52,10 +68,11 @@ export async function claimVideoForProcessing(videoId: string, uid: string) {
   });
 }
 
-export function clearProcessingState(videoId: string) {
+export function markVideoAsFailed(videoId: string) {
   return getVideoDocument(videoId).set(
     {
-      status: FieldValue.delete(),
+      status: 'failed',
+      processingStartedAt: FieldValue.delete(),
       filename: FieldValue.delete(),
     },
     { merge: true },

@@ -1,12 +1,11 @@
-
 import { Storage } from '@google-cloud/storage';
 import fs from 'fs';
 import ffmpeg from 'fluent-ffmpeg';
 
 const storage = new Storage();
 
-const rawVideoBucketName = 'tpl-raw-videos';
-const processedVideoBucketName = 'tpl-processed-videos';
+const rawVideoBucketName = process.env.RAW_VIDEO_BUCKET || 'tpl-raw-videos';
+const processedVideoBucketName = process.env.PROCESSED_VIDEO_BUCKET || 'tpl-processed-videos';
 const processedVideoMaxDimension = 360;
 
 const localRawVideoPath = './raw-videos';
@@ -19,13 +18,13 @@ const localProcessedVideoPath = './processed-videos';
 export function setupDirectories() {
   ensureDirectoryExists(localRawVideoPath);
   ensureDirectoryExists(localProcessedVideoPath);
-  }
+}
 
-  /**
-   * @param rawVideoName - The name of the file to conver from {@link localRawVideoPath}
-   * @param processedVideoName - The name of the file convert to {@link localProcessedVideoPath}
-   * @returns A promise that resolves when the video has been processed and saved locally.
-   */
+/**
+ * @param rawVideoName - The name of the file to conver from {@link localRawVideoPath}
+ * @param processedVideoName - The name of the file convert to {@link localProcessedVideoPath}
+ * @returns A promise that resolves when the video has been processed and saved locally.
+ */
 
 export function convertVideo(rawVideoName: string, processedVideoName: string) {
   return new Promise<void>((resolve, reject) => {
@@ -56,14 +55,13 @@ export function convertVideo(rawVideoName: string, processedVideoName: string) {
  */
 
 export async function downloadRawVideo(fileName: string) {
-    await storage.bucket(rawVideoBucketName)
-        .file(fileName)
-        .download({ destination: `${localRawVideoPath}/${fileName}` });
+  await storage.bucket(rawVideoBucketName)
+    .file(fileName)
+    .download({ destination: `${localRawVideoPath}/${fileName}` });
 
-    console.log(
-        `gs://${rawVideoBucketName}/${fileName} downloaded to ${localRawVideoPath}/${fileName}.`
-    );
-
+  console.log(
+    `gs://${rawVideoBucketName}/${fileName} downloaded to ${localRawVideoPath}/${fileName}.`
+  );
 }
 
 /**
@@ -73,32 +71,43 @@ export async function downloadRawVideo(fileName: string) {
  */
 
 export async function uploadProcessedVideo(fileName: string) {
-    const bucket = storage.bucket(processedVideoBucketName);
+  const bucket = storage.bucket(processedVideoBucketName);
 
-    await bucket.upload(`${localProcessedVideoPath}/${fileName}`, {
-        destination: fileName,
-    });
-    console.log(`${localProcessedVideoPath}/${fileName} uploaded to gs://${processedVideoBucketName}/${fileName}.`);
+  await bucket.upload(`${localProcessedVideoPath}/${fileName}`, {
+    destination: fileName,
+  });
+  console.log(
+    `${localProcessedVideoPath}/${fileName} uploaded to gs://${processedVideoBucketName}/${fileName}.`
+  );
 
-    await bucket.file(fileName).makePublic();
+  await bucket.file(fileName).makePublic();
+}
+
+/**
+ * @param fileName - The name of the raw file to delete from {@link rawVideoBucketName}.
+ * @returns A promise that resolves when the bucket object has been deleted.
+ */
+export async function deleteRawVideoFromBucket(fileName: string) {
+  await storage.bucket(rawVideoBucketName).file(fileName).delete();
+  console.log(`gs://${rawVideoBucketName}/${fileName} deleted from Cloud Storage.`);
 }
 
 /**
  * @param fileName - The name of the file to delete from the
  * {@link localRawVideoPath} folder.
  * @returns A promise that resolves when the file has been deleted.
- * 
+ *
  */
 export function deleteRawVideo(fileName: string) {
   return deleteFile(`${localRawVideoPath}/${fileName}`);
 }
 
 /**
-* @param fileName - The name of the file to delete from the
-* {@link localProcessedVideoPath} folder.
-* @returns A promise that resolves when the file has been deleted.
-* 
-*/
+ * @param fileName - The name of the file to delete from the
+ * {@link localProcessedVideoPath} folder.
+ * @returns A promise that resolves when the file has been deleted.
+ *
+ */
 export function deleteProcessedVideo(fileName: string) {
   return deleteFile(`${localProcessedVideoPath}/${fileName}`);
 }
@@ -108,19 +117,19 @@ export function deleteProcessedVideo(fileName: string) {
  * @returns A promise that resolves when the file has been deleted.
  */
 
-function deleteFile(filePath: string): Promise<void> { 
+function deleteFile(filePath: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (fs.existsSync(filePath)) { 
+    if (fs.existsSync(filePath)) {
       fs.unlink(filePath, (err) => {
         if (err) {
           reject(err);
         } else {
-          console.log(`File deleted at ${filePath}`); 
+          console.log(`File deleted at ${filePath}`);
           resolve();
         }
       });
     } else {
-      console.log(`File not found at ${filePath}, skipping the delete.`); 
+      console.log(`File not found at ${filePath}, skipping the delete.`);
       resolve();
     }
   });
