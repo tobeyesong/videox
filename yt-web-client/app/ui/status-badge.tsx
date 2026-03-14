@@ -10,6 +10,14 @@ const toneClassNames: Record<StatusTone, string> = {
   neutral: "border-line-strong/70 bg-background text-foreground/75",
 };
 
+const toneDotClassNames: Record<StatusTone, string> = {
+  brand: "bg-brand",
+  ready: "bg-ready",
+  pending: "bg-pending",
+  danger: "bg-danger",
+  neutral: "bg-foreground/40",
+};
+
 type StatusBadgeProps = {
   children: ReactNode;
   tone: StatusTone;
@@ -24,11 +32,12 @@ export default function StatusBadge({
   return (
     <span
       className={[
-        "inline-flex items-center rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em]",
+        "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em]",
         toneClassNames[tone],
         className,
       ].join(" ")}
     >
+      <span className={`h-1.5 w-1.5 rounded-full ${toneDotClassNames[tone]}`} />
       {children}
     </span>
   );

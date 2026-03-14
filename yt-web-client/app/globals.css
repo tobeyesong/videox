@@ -5,6 +5,7 @@
   --foreground: #243041;
   --surface: rgba(255, 255, 255, 0.88);
   --surface-strong: #ffffff;
+  --surface-muted: rgba(255, 255, 255, 0.62);
   --muted: #66758b;
   --line: #d7e0ea;
   --line-strong: #c6d3df;
@@ -19,6 +20,26 @@
   --danger-soft: #fee2e2;
   --media-surface: #dce4ef;
   --media-strong: #4b5f7b;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 30px;
+  --text-4xl: 36px;
+  --radius-pill: 999px;
+  --radius-card: 1.5rem;
+  --radius-panel: 2rem;
   --shadow-panel: 0 18px 48px rgba(15, 23, 42, 0.08), 0 6px 18px rgba(15, 23, 42, 0.05);
   --shadow-card: 0 10px 30px rgba(15, 23, 42, 0.06), 0 3px 10px rgba(15, 23, 42, 0.04);
 }
@@ -28,6 +49,7 @@
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
   --color-surface-strong: var(--surface-strong);
+  --color-surface-muted: var(--surface-muted);
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
@@ -74,6 +96,9 @@ body {
     radial-gradient(circle at top right, rgba(148, 163, 184, 0.12), transparent 28rem),
     linear-gradient(180deg, #f8fafc 0%, #f5f7fb 58%, #eef3f9 100%);
   font-family: var(--font-body), sans-serif;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
 }
 
 ::selection {

@@ -15,7 +15,7 @@ export const videoStateMeta: Record<
   }
 > = {
   ready: {
-    action: "Open watch page",
+    action: "Watch now",
     blurb: "Transcode completed and the processed object is available for playback.",
     eyebrow: "Processed output",
     label: "Ready",
@@ -23,7 +23,7 @@ export const videoStateMeta: Record<
     tone: "ready",
   },
   processing: {
-    action: "Transcoding in Cloud Run",
+    action: "Processing in background",
     blurb: "The upload made it into the pipeline and is waiting for a finished output artifact.",
     eyebrow: "Worker active",
     label: "Processing",
@@ -31,7 +31,7 @@ export const videoStateMeta: Record<
     tone: "pending",
   },
   failed: {
-    action: "Retry required",
+    action: "Needs another attempt",
     blurb: "Processing ended in a failed state, so the asset needs another attempt.",
     eyebrow: "Needs attention",
     label: "Failed",
@@ -39,7 +39,7 @@ export const videoStateMeta: Record<
     tone: "danger",
   },
   queued: {
-    action: "Waiting for the processor",
+    action: "Waiting in queue",
     blurb: "The raw upload exists, but the worker has not claimed and completed the job yet.",
     eyebrow: "Awaiting worker claim",
     label: "Queued",

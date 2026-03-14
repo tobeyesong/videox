@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { User, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
 import { auth, googleProvider, isFirebaseConfigured } from "@/lib/firebase";
+import UserAvatar from "@/app/ui/user-avatar";
 import Upload from "./upload";
 
 export default function Navbar() {
@@ -60,14 +61,20 @@ export default function Navbar() {
   }
 
   return (
-    <header className="border-b border-line/80 bg-surface/85 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 border-b border-line/75 bg-surface/88 backdrop-blur-xl">
       <div className="mx-auto flex w-full max-w-[76rem] items-center justify-between gap-4 px-5 py-4 sm:px-6 lg:px-8">
         <nav className="flex items-center gap-6">
-          <Link href="/" className="text-xl font-semibold tracking-tight text-foreground">
-            VideoX
+          <Link
+            href="/"
+            className="inline-flex items-center gap-3 text-xl font-semibold tracking-tight text-foreground"
+          >
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-brand text-sm font-bold text-white shadow-card">
+              VX
+            </span>
+            <span>VideoX</span>
           </Link>
-          <Link href="/watch" className="text-sm font-medium text-muted hover:text-foreground">
-            Watch
+          <Link href="/#library" className="text-sm font-medium text-muted hover:text-foreground">
+            Library
           </Link>
         </nav>
 
@@ -75,14 +82,16 @@ export default function Navbar() {
           {user ? (
             <>
               <Upload />
-              <span className="hidden rounded-full border border-line-strong/70 bg-surface-strong px-3 py-2 text-sm text-foreground/80 shadow-card md:inline">
-                {user.displayName ?? user.email ?? "Signed in"}
-              </span>
+              <UserAvatar
+                displayName={user.displayName}
+                email={user.email}
+                photoUrl={user.photoURL}
+              />
               <button
                 type="button"
                 onClick={handleSignOut}
                 disabled={isPending}
-                className="rounded-full border border-line-strong/70 bg-surface-strong px-4 py-2 text-sm font-medium text-foreground disabled:opacity-60"
+                className="text-sm font-medium text-muted disabled:opacity-60 hover:text-foreground"
               >
                 {isPending ? "Working..." : "Sign out"}
               </button>
