@@ -73,14 +73,72 @@ export function getVideoStateMeta(videoOrState: Video | VideoState) {
   return videoStateMeta[state];
 }
 
+function getStorageKeyToken(storageKey?: string | null) {
+  const normalizedStorageKey = storageKey?.trim();
+
+  if (!normalizedStorageKey) {
+    return null;
+  }
+
+  const withoutExtension = normalizedStorageKey.replace(/\.[^.]+$/, "");
+  const withoutProcessedPrefix = withoutExtension.replace(/^processed-/, "");
+  const timestampMatch = withoutProcessedPrefix.match(/(\d{6,13})$/);
+
+  if (timestampMatch) {
+    return timestampMatch[1].slice(-6);
+  }
+
+  const compact = withoutProcessedPrefix.replace(/[^a-zA-Z0-9]/g, "");
+  return compact ? compact.slice(-6).toUpperCase() : null;
+}
+
+function getFallbackVideoTitle(state: VideoState, storageKey?: string | null) {
+  const baseTitleByState: Record<VideoState, string> = {
+    ready: "Processed output",
+    processing: "Upload in progress",
+    failed: "Failed upload",
+    queued: "Upload in queue",
+  };
+  const token = getStorageKeyToken(storageKey);
+  const baseTitle = baseTitleByState[state];
+
+  return token ? `${baseTitle} ${token}` : baseTitle;
+}
+
+export function getVideoStorageKey(video: Video) {
+  return video.filename?.trim() || video.id?.trim() || null;
+}
+
+export function getStorageKeyDisplay(storageKey?: string | null) {
+  const normalizedStorageKey = storageKey?.trim();
+
+  if (!normalizedStorageKey) {
+    return null;
+  }
+
+  if (normalizedStorageKey.length <= 36) {
+    return normalizedStorageKey;
+  }
+
+  return `${normalizedStorageKey.slice(0, 16)}...${normalizedStorageKey.slice(-14)}`;
+}
+
+export function getStorageKeyTitle(storageKey?: string | null, state: VideoState = "ready") {
+  return getFallbackVideoTitle(state, storageKey);
+}
+
 export function getVideoTitle(video: Video) {
-  return video.title?.trim() || video.filename?.trim() || video.id?.trim() || "Untitled upload";
+  return (
+    video.title?.trim() ||
+    getFallbackVideoTitle(getVideoState(video), getVideoStorageKey(video)) ||
+    "Untitled upload"
+  );
 }
 
 export function getVideoDescription(video: Video) {
   return (
     video.description?.trim() ||
-    "This upload is intentionally simple so the demo can focus on auth, storage, processing, and playback."
+    "This demo keeps metadata simple so the focus stays on upload, processing, and playback."
   );
 }
 

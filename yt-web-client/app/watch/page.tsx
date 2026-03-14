@@ -5,6 +5,8 @@ import { getVideos, type Video } from "@/lib/functions";
 import {
   getVideoDescription,
   getVideoKey,
+  getStorageKeyDisplay,
+  getStorageKeyTitle,
   getVideoState,
   getVideoStateMeta,
   getVideoTitle,
@@ -69,7 +71,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
     .slice(0, 4);
   const canPlaySelectedVideo =
     typeof selectedFilename === "string" && (!currentVideo || isPlayableVideo(currentVideo));
-  const title = currentVideo ? getVideoTitle(currentVideo) : selectedFilename ?? "Watch output";
+  const title = currentVideo ? getVideoTitle(currentVideo) : getStorageKeyTitle(selectedFilename);
   const description = currentVideo
     ? getVideoDescription(currentVideo)
     : "Metadata was not found for this storage key, but the page can still attempt to stream the processed object directly from Cloud Storage.";
@@ -112,7 +114,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
         </section>
       ) : (
         <section className="mt-6 grid gap-10 xl:grid-cols-[minmax(0,1.55fr)_21rem]">
-          <div>
+          <div className="min-w-0">
             {canPlaySelectedVideo ? (
               <article className="overflow-hidden rounded-[2rem] border border-line/80 bg-surface-strong shadow-panel">
                 <div className="border-b border-line/70 bg-media-surface">
@@ -143,7 +145,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                 <p className="text-sm text-muted">{stateSummary}</p>
               </div>
 
-              <h1 className="mt-4 max-w-4xl font-display text-3xl leading-tight tracking-[-0.03em] text-foreground sm:text-4xl">
+              <h1 className="mt-4 max-w-3xl font-display text-3xl leading-tight tracking-[-0.03em] text-foreground sm:text-4xl">
                 {title}
               </h1>
 
@@ -151,8 +153,15 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                 <span>{currentVideo ? "Processed output" : "Storage fallback"}</span>
                 <span className="hidden text-line-strong sm:inline">•</span>
                 <span>{currentVideo ? "Metadata loaded from Firestore" : "Metadata unavailable"}</span>
-                <span className="hidden text-line-strong sm:inline">•</span>
-                <span className="truncate font-mono text-foreground/60">{selectedFilename}</span>
+              </div>
+
+              <div className="mt-4 rounded-[1.25rem] border border-line/70 bg-background px-4 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                  Storage key
+                </p>
+                <p className="mt-2 break-all font-mono text-[12px] leading-5 text-foreground/65">
+                  {selectedFilename}
+                </p>
               </div>
 
               <p className="mt-5 max-w-4xl text-sm leading-7 text-muted sm:text-base">
@@ -201,7 +210,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
             </div>
           </div>
 
-          <aside className="xl:pt-2">
+          <aside className="min-w-0 xl:pt-2">
             <div className="xl:sticky xl:top-24">
               <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted">
                 More Uploads
@@ -220,33 +229,42 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                 </div>
               ) : (
                 <div className="mt-6 space-y-3">
-                  {relatedVideos.map((video) => (
-                    <Link
-                      key={getVideoKey(video)}
-                      href={{ pathname: "/watch", query: { v: video.filename } }}
-                      className="group flex gap-4 rounded-[1.4rem] p-2 hover:bg-surface"
-                    >
-                      <div className="relative w-36 shrink-0 overflow-hidden rounded-[1rem] border border-line/70 bg-media-surface">
-                        <div className="absolute inset-0 bg-gradient-to-br from-brand/10 via-white/0 to-media-strong/18" />
-                        <Image
-                          src="/thumbnail.svg"
-                          alt="Related video thumbnail"
-                          width={144}
-                          height={81}
-                          className="aspect-video h-full w-full object-cover opacity-95"
-                        />
-                      </div>
+                  {relatedVideos.map((video) => {
+                    const storageLabel = getStorageKeyDisplay(video.filename ?? video.id);
 
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold leading-6 text-foreground">
-                          {getVideoTitle(video)}
-                        </p>
-                        <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted">
-                          {getVideoDescription(video)}
-                        </p>
-                      </div>
-                    </Link>
-                  ))}
+                    return (
+                      <Link
+                        key={getVideoKey(video)}
+                        href={{ pathname: "/watch", query: { v: video.filename } }}
+                        className="group flex gap-4 rounded-[1.4rem] p-2 hover:bg-surface"
+                      >
+                        <div className="relative w-36 shrink-0 overflow-hidden rounded-[1rem] border border-line/70 bg-media-surface">
+                          <div className="absolute inset-0 bg-gradient-to-br from-brand/10 via-white/0 to-media-strong/18" />
+                          <Image
+                            src="/thumbnail.svg"
+                            alt="Related video thumbnail"
+                            width={144}
+                            height={81}
+                            className="aspect-video h-full w-full object-cover opacity-95"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="line-clamp-2 text-sm font-semibold leading-6 text-foreground">
+                            {getVideoTitle(video)}
+                          </p>
+                          <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted">
+                            {getVideoDescription(video)}
+                          </p>
+                          {storageLabel ? (
+                            <p className="mt-2 truncate font-mono text-[11px] text-foreground/55">
+                              {storageLabel}
+                            </p>
+                          ) : null}
+                        </div>
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
 

@@ -40,7 +40,7 @@ export default function UserAvatar({
       aria-label={label}
       title={label}
       className={[
-        "inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line-strong/70 bg-surface-strong text-sm font-semibold text-foreground shadow-card",
+        "inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line-strong/70 bg-surface-strong text-sm font-semibold text-foreground shadow-card sm:h-10 sm:w-10",
         className,
       ].join(" ")}
     >

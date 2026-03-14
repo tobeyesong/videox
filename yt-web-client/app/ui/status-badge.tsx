@@ -32,7 +32,7 @@ export default function StatusBadge({
   return (
     <span
       className={[
-        "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em]",
+        "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em]",
         toneClassNames[tone],
         className,
       ].join(" ")}

@@ -62,23 +62,26 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line/75 bg-surface/88 backdrop-blur-xl">
-      <div className="mx-auto flex w-full max-w-[76rem] items-center justify-between gap-4 px-5 py-4 sm:px-6 lg:px-8">
-        <nav className="flex items-center gap-6">
+      <div className="mx-auto flex w-full max-w-[76rem] flex-wrap items-center justify-between gap-3 px-5 py-4 sm:flex-nowrap sm:gap-4 sm:px-6 lg:px-8">
+        <nav className="flex min-w-0 items-center gap-4 sm:gap-6">
           <Link
             href="/"
-            className="inline-flex items-center gap-3 text-xl font-semibold tracking-tight text-foreground"
+            className="inline-flex items-center gap-3 text-lg font-semibold tracking-tight text-foreground sm:text-xl"
           >
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-brand text-sm font-bold text-white shadow-card">
               VX
             </span>
             <span>VideoX</span>
           </Link>
-          <Link href="/#library" className="text-sm font-medium text-muted hover:text-foreground">
+          <Link
+            href="/#library"
+            className="hidden text-sm font-medium text-muted hover:text-foreground sm:block"
+          >
             Library
           </Link>
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           {user ? (
             <>
               <Upload />
@@ -86,14 +89,22 @@ export default function Navbar() {
                 displayName={user.displayName}
                 email={user.email}
                 photoUrl={user.photoURL}
+                className="h-9 w-9 sm:h-10 sm:w-10"
               />
               <button
                 type="button"
                 onClick={handleSignOut}
                 disabled={isPending}
-                className="text-sm font-medium text-muted disabled:opacity-60 hover:text-foreground"
+                className="whitespace-nowrap rounded-full border border-line/80 bg-surface-strong px-3 py-2 text-xs font-medium text-muted shadow-card disabled:opacity-60 hover:text-foreground sm:text-sm"
               >
-                {isPending ? "Working..." : "Sign out"}
+                {isPending ? (
+                  "Working..."
+                ) : (
+                  <>
+                    <span className="sm:hidden">Exit</span>
+                    <span className="hidden sm:inline">Sign out</span>
+                  </>
+                )}
               </button>
             </>
           ) : (
@@ -103,7 +114,14 @@ export default function Navbar() {
               disabled={isPending}
               className="rounded-full bg-brand px-4 py-2.5 text-sm font-semibold text-white shadow-card disabled:opacity-60"
             >
-              {isPending ? "Connecting..." : "Sign in with Google"}
+              {isPending ? (
+                "Connecting..."
+              ) : (
+                <>
+                  <span className="sm:hidden">Sign in</span>
+                  <span className="hidden sm:inline">Sign in with Google</span>
+                </>
+              )}
             </button>
           )}
         </div>

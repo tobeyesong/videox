@@ -360,7 +360,8 @@ export default function Upload() {
               d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9A2.25 2.25 0 004.5 18.75z"
             />
           </svg>
-          <span>{isUploading ? "Uploading..." : "Upload video"}</span>
+          <span className="sm:hidden">{isUploading ? "Uploading" : "Upload"}</span>
+          <span className="hidden sm:inline">{isUploading ? "Uploading..." : "Upload video"}</span>
         </button>
 
         {jobs.length > 0 ? (
@@ -382,7 +383,8 @@ export default function Upload() {
                     : "bg-brand",
               ].join(" ")}
             />
-            <span>{triggerLabel}</span>
+            <span className="sm:hidden">Uploads</span>
+            <span className="hidden sm:inline">{triggerLabel}</span>
           </button>
         ) : null}
       </div>

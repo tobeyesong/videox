@@ -7,6 +7,8 @@ import {
   getVideoKey,
   getVideoState,
   getVideoStateMeta,
+  getVideoStorageKey,
+  getStorageKeyDisplay,
   getVideoTitle,
   isPlayableVideo,
   type VideoState,
@@ -97,6 +99,7 @@ export default async function Home() {
   const failedCount = displayVideos.filter((video) => getVideoState(video) === "failed").length;
   const featuredVideo = readyVideos[0] ?? displayVideos[0] ?? null;
   const featuredVideoMeta = featuredVideo ? getVideoStateMeta(featuredVideo) : null;
+  const featuredStorageKey = featuredVideo ? getVideoStorageKey(featuredVideo) : null;
 
   return (
     <main
@@ -106,16 +109,16 @@ export default async function Home() {
       <section className="relative overflow-hidden rounded-[2.25rem] border border-line/80 bg-surface px-6 py-8 shadow-panel backdrop-blur-sm sm:px-8 sm:py-10 lg:px-10 lg:py-12">
         <div className="absolute inset-x-0 top-0 h-48 bg-gradient-to-br from-brand/12 via-transparent to-transparent" />
         <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_25rem] lg:items-start">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.3em] text-brand-ink">
               Video Pipeline Demo
             </p>
-            <h1 className="mt-4 max-w-3xl font-display text-4xl leading-none tracking-[-0.04em] text-foreground sm:text-5xl lg:text-6xl">
-              Upload directly, track every state, and watch the finished artifact.
+            <h1 className="mt-4 max-w-3xl font-display text-[2.8rem] leading-[0.94] tracking-[-0.04em] text-foreground sm:text-5xl lg:text-6xl">
+              Upload directly, track each state, and watch the finished artifact.
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-7 text-muted sm:text-lg">
-              Phase 1 tightened the upload flow and visible status states. Phase 2 turns the home
-              screen into a clean library that still reflects the processing pipeline underneath it.
+              The library stays simple, but the full upload pipeline remains visible from raw ingest
+              through processed playback.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-4">
@@ -151,7 +154,7 @@ export default async function Home() {
           </div>
 
           {featuredVideo ? (
-            <article className="rounded-[2rem] border border-line/80 bg-surface-strong p-4 shadow-card">
+            <article className="min-w-0 rounded-[2rem] border border-line/80 bg-surface-strong p-4 shadow-card">
               <div className="relative overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
                 <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
                 <Image
@@ -172,19 +175,21 @@ export default async function Home() {
                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">
                   {featuredVideoMeta?.eyebrow ?? "Current focus"}
                 </p>
-                <p className="mt-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
+                <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
                   {getVideoTitle(featuredVideo)}
                 </p>
-                <p className="mt-3 text-sm leading-6 text-muted">
+                <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
                   {getVideoDescription(featuredVideo)}
                 </p>
                 <div className="mt-5 flex items-center justify-between gap-4 border-t border-line/70 pt-4">
                   <p className="text-sm font-semibold text-foreground">
                     {featuredVideoMeta?.action ?? "Open item"}
                   </p>
-                  <p className="truncate font-mono text-[11px] text-foreground/60">
-                    {featuredVideo.filename ?? featuredVideo.id ?? "metadata pending"}
-                  </p>
+                  {featuredStorageKey ? (
+                    <p className="truncate font-mono text-[11px] text-foreground/60">
+                      {getStorageKeyDisplay(featuredStorageKey)}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </article>
@@ -221,20 +226,26 @@ export default async function Home() {
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-3 text-sm">
-              <span className="rounded-full bg-background px-4 py-2 text-foreground shadow-card">
+            <div className="grid w-full grid-cols-2 gap-3 text-sm lg:max-w-[28rem] xl:max-w-none xl:grid-cols-4">
+              <span className="inline-flex w-full items-center justify-center rounded-full bg-background px-4 py-2 text-foreground shadow-card">
                 Total {displayVideos.length}
               </span>
-              <StatusBadge tone="ready" className="px-4 py-2 normal-case tracking-normal text-sm">
+              <StatusBadge
+                tone="ready"
+                className="w-full justify-center px-4 py-2 normal-case tracking-normal text-sm"
+              >
                 Ready {readyVideos.length}
               </StatusBadge>
               <StatusBadge
                 tone="pending"
-                className="px-4 py-2 normal-case tracking-normal text-sm"
+                className="w-full justify-center px-4 py-2 normal-case tracking-normal text-sm"
               >
                 In pipeline {processingCount}
               </StatusBadge>
-              <StatusBadge tone="danger" className="px-4 py-2 normal-case tracking-normal text-sm">
+              <StatusBadge
+                tone="danger"
+                className="w-full justify-center px-4 py-2 normal-case tracking-normal text-sm"
+              >
                 Failed {failedCount}
               </StatusBadge>
             </div>
@@ -261,8 +272,9 @@ export default async function Home() {
               {displayVideos.map((video) => {
                 const meta = getVideoStateMeta(video);
                 const accentClassName = toneAccentClassNames[meta.tone];
+                const storageKey = getVideoStorageKey(video);
                 const cardContent = (
-                  <article className="flex h-full flex-col rounded-[1.9rem] border border-line/80 bg-surface-strong p-4 shadow-card">
+                  <article className="min-w-0 flex h-full flex-col rounded-[1.9rem] border border-line/80 bg-surface-strong p-4 shadow-card">
                     <div className={`h-1.5 w-24 rounded-full ${accentClassName}`} />
                     <div className="relative mt-4 overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
                       <div className="absolute inset-0 bg-gradient-to-br from-brand/10 via-white/0 to-media-strong/18" />
@@ -278,8 +290,8 @@ export default async function Home() {
                       </div>
                     </div>
 
-                    <div className="flex flex-1 flex-col px-1 pb-1 pt-5">
-                      <p className="text-lg font-semibold leading-tight text-foreground">
+                    <div className="min-w-0 flex flex-1 flex-col px-1 pb-1 pt-5">
+                      <p className="line-clamp-2 text-xl font-semibold leading-tight text-foreground">
                         {getVideoTitle(video)}
                       </p>
                       <p className="mt-2 text-sm font-medium text-muted">{meta.summary}</p>
@@ -289,9 +301,11 @@ export default async function Home() {
 
                       <div className="mt-auto border-t border-line/70 pt-4">
                         <p className="text-sm font-semibold text-foreground">{meta.action}</p>
-                        <p className="mt-2 truncate font-mono text-[11px] text-foreground/60">
-                          {video.filename ?? video.id ?? "metadata pending"}
-                        </p>
+                        {storageKey ? (
+                          <p className="mt-2 truncate font-mono text-[11px] text-foreground/60">
+                            {getStorageKeyDisplay(storageKey)}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   </article>
