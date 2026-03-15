@@ -123,3 +123,12 @@ textarea {
 video {
   display: block;
 }
+
+@keyframes play-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.22); }
+}
+
+.group:hover .play-circle-pulse {
+  animation: play-pulse 1.4s ease-in-out infinite;
+}

@@ -61,7 +61,7 @@ function getSortRank(video: Video) {
 function renderPlayAffordance(label: string) {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-white/75 bg-white/92 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-card">
-      <span className="inline-flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full bg-brand text-white">
+      <span className="play-circle-pulse inline-flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full bg-brand text-white">
         <svg
           aria-hidden="true"
           viewBox="0 0 12 12"
@@ -111,7 +111,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
   return (
     <main
       id="top"
-      className="mx-auto flex min-h-[calc(100vh-72px)] w-full max-w-[76rem] flex-col px-5 py-6 pb-16 sm:px-6 lg:px-8"
+      className="mx-auto flex min-h-[calc(100vh-72px)] w-full max-w-[76rem] flex-col px-5 pt-20 pb-16 sm:px-6 lg:px-8"
     >
       <Link
         href="/#library"

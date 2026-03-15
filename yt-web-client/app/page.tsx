@@ -69,7 +69,7 @@ function renderSummaryStat(label: string, value: number, toneClassName: string) 
 function renderPlayAffordance(label: string) {
   return (
     <span className="inline-flex items-center gap-2 rounded-full border border-white/75 bg-white/92 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-card">
-      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand text-white">
+      <span className="play-circle-pulse inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand text-white">
         <svg
           aria-hidden="true"
           viewBox="0 0 12 12"
