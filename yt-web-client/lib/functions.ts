@@ -41,7 +41,7 @@ const getVideosFunction = functions
   ? httpsCallable<Record<string, never>, Video[]>(functions, "getVideos")
   : null;
 
-export async function uploadVideo(file: File, metadata: UploadVideoMetadata = {}) {
+export async function getUploadUrl(file: File, metadata: UploadVideoMetadata = {}) {
   if (!isFirebaseConfigured || !generateUploadUrlFunction) {
     throw new Error("Firebase functions is not initialized.");
   }
@@ -58,7 +58,15 @@ export async function uploadVideo(file: File, metadata: UploadVideoMetadata = {}
     fileExtension,
     title: normalizedTitle || undefined,
   });
-  const uploadResult = await fetch(response.data.url, {
+
+  return {
+    fileName: response.data.fileName,
+    url: response.data.url,
+  };
+}
+
+export async function putFileToStorage(url: string, file: File) {
+  const uploadResult = await fetch(url, {
     method: "PUT",
     body: file,
     headers: {
@@ -70,10 +78,14 @@ export async function uploadVideo(file: File, metadata: UploadVideoMetadata = {}
     throw new Error(`Upload failed with status ${uploadResult.status}.`);
   }
 
-  return {
-    fileName: response.data.fileName,
-    status: uploadResult.status,
-  };
+  return { status: uploadResult.status };
+}
+
+export async function uploadVideo(file: File, metadata: UploadVideoMetadata = {}) {
+  const { fileName, url } = await getUploadUrl(file, metadata);
+  const { status } = await putFileToStorage(url, file);
+
+  return { fileName, status };
 }
 
 export async function getVideos() {

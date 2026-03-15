@@ -12,7 +12,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import StatusBadge, { type StatusTone } from "@/app/ui/status-badge";
-import { getVideos, uploadVideo, type Video } from "@/lib/functions";
+import { getUploadUrl, getVideos, putFileToStorage, type Video } from "@/lib/functions";
 import {
   getVideoState,
   getVideoStateMeta,
@@ -23,6 +23,7 @@ import {
 const maxTitleLength = 120;
 const maxDescriptionLength = 5000;
 const uploadJobsStorageKey = "videox-upload-jobs-v1";
+const dismissedVideoIdsStorageKey = "videox-dismissed-uploads-v1";
 const maxPersistedJobAgeMs = 2 * 24 * 60 * 60 * 1000;
 const stalledQueuedThresholdMs = 10 * 60 * 1000;
 const stalledProcessingThresholdMs = 30 * 60 * 1000;
@@ -222,6 +223,42 @@ function loadPersistedJobs() {
   }
 }
 
+function loadDismissedVideoIds(): Set<string> {
+  if (typeof window === "undefined") {
+    return new Set();
+  }
+
+  try {
+    const rawValue = window.localStorage.getItem(dismissedVideoIdsStorageKey);
+
+    if (!rawValue) {
+      return new Set();
+    }
+
+    const parsedValue = JSON.parse(rawValue);
+
+    if (!Array.isArray(parsedValue)) {
+      return new Set();
+    }
+
+    return new Set(parsedValue.filter((id: unknown) => typeof id === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function persistDismissedVideoIds(ids: Set<string>) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  if (ids.size === 0) {
+    window.localStorage.removeItem(dismissedVideoIdsStorageKey);
+  } else {
+    window.localStorage.setItem(dismissedVideoIdsStorageKey, JSON.stringify([...ids]));
+  }
+}
+
 function getVideoId(video: Video) {
   if (typeof video.id === "string" && video.id.trim()) {
     return video.id.trim();
@@ -274,6 +311,7 @@ function mergeTrackedAndRemoteJobs(
   currentJobs: UploadJob[],
   videos: Video[],
   userId?: string | null,
+  dismissedVideoIds?: Set<string>,
 ) {
   const reconciledJobs = currentJobs.map((job) => reconcileUploadJob(job, videos));
 
@@ -310,6 +348,10 @@ function mergeTrackedAndRemoteJobs(
       continue;
     }
 
+    if (dismissedVideoIds?.has(videoId)) {
+      continue;
+    }
+
     const remoteJob = createUploadJobFromVideo(video);
     const existingIndex = jobIndexesByVideoId.get(videoId);
 
@@ -342,6 +384,7 @@ export default function Upload({ user }: UploadProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const previousJobsRef = useRef<UploadJob[]>([]);
+  const dismissedVideoIdsRef = useRef<Set<string>>(new Set());
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -369,6 +412,7 @@ export default function Upload({ user }: UploadProps) {
         : "Recent uploads";
 
   useEffect(() => {
+    dismissedVideoIdsRef.current = loadDismissedVideoIds();
     setJobs(loadPersistedJobs());
     setHasHydratedPersistedJobs(true);
   }, []);
@@ -419,6 +463,35 @@ export default function Upload({ user }: UploadProps) {
     setIsComposerOpen(true);
   };
 
+  const handleDismissJob = (job: UploadJob) => {
+    const videoId = getUploadJobVideoId(job);
+
+    if (videoId) {
+      const next = new Set(dismissedVideoIdsRef.current);
+      next.add(videoId);
+      dismissedVideoIdsRef.current = next;
+      persistDismissedVideoIds(next);
+    }
+
+    setJobs((current) => current.filter((j) => j.id !== job.id));
+  };
+
+  const handleClearAll = () => {
+    const next = new Set(dismissedVideoIdsRef.current);
+
+    for (const job of jobs) {
+      const videoId = getUploadJobVideoId(job);
+
+      if (videoId) {
+        next.add(videoId);
+      }
+    }
+
+    dismissedVideoIdsRef.current = next;
+    persistDismissedVideoIds(next);
+    setJobs([]);
+  };
+
   const closeComposer = () => {
     if (isUploading) {
       return;
@@ -451,10 +524,35 @@ export default function Upload({ user }: UploadProps) {
 
     try {
       setIsUploading(true);
-      const response = await uploadVideo(file, {
+
+      const { fileName, url } = await getUploadUrl(file, {
         description: normalizedDescription,
         title: normalizedTitle,
       });
+
+      const uploadedVideoId = getUploadVideoId(fileName);
+
+      if (dismissedVideoIdsRef.current.has(uploadedVideoId)) {
+        const next = new Set(dismissedVideoIdsRef.current);
+        next.delete(uploadedVideoId);
+        dismissedVideoIdsRef.current = next;
+        persistDismissedVideoIds(next);
+      }
+
+      setJobs((currentJobs) =>
+        currentJobs.map((job) =>
+          job.id === jobId
+            ? {
+                ...job,
+                detail: "Uploading file to Cloud Storage.",
+                processedStorageKey: getProcessedStorageKey(fileName),
+                rawStorageKey: fileName,
+              }
+            : job,
+        ),
+      );
+
+      await putFileToStorage(url, file);
 
       setJobs((currentJobs) =>
         currentJobs.map((job) =>
@@ -462,8 +560,6 @@ export default function Upload({ user }: UploadProps) {
             ? {
                 ...job,
                 detail: "Upload complete. Waiting for processing to begin.",
-                processedStorageKey: getProcessedStorageKey(response.fileName),
-                rawStorageKey: response.fileName,
                 status: "queued",
               }
             : job,
@@ -567,7 +663,7 @@ export default function Upload({ user }: UploadProps) {
           return;
         }
 
-        setJobs((currentJobs) => mergeTrackedAndRemoteJobs(currentJobs, videos, user?.uid));
+        setJobs((currentJobs) => mergeTrackedAndRemoteJobs(currentJobs, videos, user?.uid, dismissedVideoIdsRef.current));
       } catch {
         // Keep the current UI state if metadata polling fails temporarily.
       }
@@ -926,7 +1022,7 @@ export default function Upload({ user }: UploadProps) {
                       {jobs.length > 0 ? (
                         <button
                           type="button"
-                          onClick={() => setJobs([])}
+                          onClick={handleClearAll}
                           className="ml-auto text-xs font-medium text-muted hover:text-foreground"
                         >
                           Clear all
@@ -948,17 +1044,50 @@ export default function Upload({ user }: UploadProps) {
                         </p>
                       </div>
                     ) : (
-                      <div className="space-y-4">
+                      <div className="space-y-2">
                         {jobs.map((job) => {
-                          const JobIcon = getUploadStateIcon(job.status);
+                          if (job.status === "ready") {
+                            return (
+                              <article
+                                key={job.id}
+                                className="flex items-center gap-3 rounded-[1rem] bg-background px-4 py-3"
+                              >
+                                <CheckCircleIcon aria-hidden="true" className="size-4 shrink-0 text-ready" />
+                                <p className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                                  {job.title}
+                                </p>
+                                <span className="shrink-0 text-xs text-muted">
+                                  {formatRelativeTime(job.createdAt)}
+                                </span>
+                                {job.watchFilename ? (
+                                  <Link
+                                    href={{ pathname: "/watch", query: { v: job.watchFilename } }}
+                                    className="shrink-0 text-xs font-semibold text-brand-ink hover:text-brand"
+                                  >
+                                    Watch
+                                  </Link>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDismissJob(job)}
+                                  className="shrink-0 rounded-full p-0.5 text-muted hover:text-foreground"
+                                  title="Dismiss"
+                                >
+                                  <XMarkIcon aria-hidden="true" className="size-3.5" />
+                                </button>
+                              </article>
+                            );
+                          }
+
                           const badgeTone = getUploadStateTone(job.status);
                           const stalledWarning = getJobStalledWarning(job);
+                          const JobIcon = getUploadStateIcon(job.status);
 
                           return (
                             <article
                               key={job.id}
                               className={[
-                                "rounded-[1.5rem] border bg-background px-4 py-4 shadow-card",
+                                "rounded-[1.5rem] border bg-background px-4 py-4",
                                 stalledWarning
                                   ? "border-pending/40"
                                   : "border-line/80",
@@ -979,11 +1108,7 @@ export default function Upload({ user }: UploadProps) {
                                     </span>
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        setJobs((current) =>
-                                          current.filter((j) => j.id !== job.id),
-                                        )
-                                      }
+                                      onClick={() => handleDismissJob(job)}
                                       className="ml-auto -mr-1 -mt-1 rounded-full p-1 text-muted hover:text-foreground"
                                       title="Dismiss"
                                     >
@@ -1002,24 +1127,7 @@ export default function Upload({ user }: UploadProps) {
                                     </p>
                                   ) : null}
 
-                                  {job.rawStorageKey ? (
-                                    <p className="mt-3 truncate font-mono text-[11px] text-foreground/60">
-                                      {job.rawStorageKey}
-                                    </p>
-                                  ) : null}
-
-                                  <div className="mt-4 flex items-center gap-3 text-sm font-medium">
-                                    {job.watchFilename ? (
-                                      <Link
-                                        href={{
-                                          pathname: "/watch",
-                                          query: { v: job.watchFilename },
-                                        }}
-                                        className="text-brand-ink hover:text-brand"
-                                      >
-                                        Open watch page
-                                      </Link>
-                                    ) : null}
+                                  <div className="mt-3 flex items-center gap-3 text-sm font-medium">
                                     {job.status === "failed" ? (
                                       <button
                                         type="button"
