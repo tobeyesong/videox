@@ -2,6 +2,9 @@ import type { Video } from "@/lib/functions";
 import type { StatusTone } from "@/app/ui/status-badge";
 
 export type VideoState = "ready" | "processing" | "failed" | "queued";
+const processedVideoBucketName =
+  process.env.NEXT_PUBLIC_PROCESSED_VIDEO_BUCKET || "tpl-processed-videos";
+const processedVideoAssetPrefix = `https://storage.googleapis.com/${processedVideoBucketName}/`;
 
 export const videoStateMeta: Record<
   VideoState,
@@ -49,6 +52,10 @@ export const videoStateMeta: Record<
 };
 
 export function getVideoState(video: Video): VideoState {
+  if (video.status === "queued") {
+    return "queued";
+  }
+
   if (video.status === "failed") {
     return "failed";
   }
@@ -140,6 +147,43 @@ export function getVideoDescription(video: Video) {
     video.description?.trim() ||
     "This demo keeps metadata simple so the focus stays on upload, processing, and playback."
   );
+}
+
+export function getVideoUploaderName(video: Video) {
+  const displayName = video.uploaderDisplayName?.trim();
+
+  if (displayName) {
+    return displayName;
+  }
+
+  const email = video.uploaderEmail?.trim();
+
+  if (!email) {
+    return null;
+  }
+
+  const [localPart] = email.split("@");
+  return localPart?.trim() || null;
+}
+
+export function getVideoThumbnailUrl(video: Video) {
+  const thumbnailFilename = video.thumbnailFilename?.trim();
+
+  if (!thumbnailFilename) {
+    return "/thumbnail.svg";
+  }
+
+  return `${processedVideoAssetPrefix}${encodeURIComponent(thumbnailFilename)}`;
+}
+
+export function getVideoCreatedAtLabel(video: Video) {
+  if (typeof video.createdAt !== "number" || !Number.isFinite(video.createdAt)) {
+    return null;
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+  }).format(new Date(video.createdAt));
 }
 
 export function getVideoKey(video: Video) {

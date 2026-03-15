@@ -10,7 +10,7 @@ if (getApps().length === 0) {
 const firestore = getFirestore();
 const videoCollectionId = 'videos';
 const processingClaimTtlMs = Number(process.env.PROCESSING_CLAIM_TTL_MS || 15 * 60 * 1000);
-type VideoStatus = 'processing' | 'processed' | 'failed';
+type VideoStatus = 'queued' | 'processing' | 'processed' | 'failed';
 
 export type ClaimVideoResult =
   | {
@@ -30,6 +30,11 @@ export interface Video {
   status?: VideoStatus;
   title?: string;
   description?: string;
+  createdAt?: number;
+  uploaderDisplayName?: string | null;
+  uploaderEmail?: string | null;
+  uploaderPhotoUrl?: string | null;
+  thumbnailFilename?: string;
   processingAttemptCount?: number;
   processingStartedAt?: number;
   lastProcessingError?: string;
@@ -39,11 +44,16 @@ function getVideoDocument(videoId: string) {
   return firestore.collection(videoCollectionId).doc(videoId);
 }
 
-export function markVideoAsProcessed(videoId: string, filename: string) {
+export function markVideoAsProcessed(
+  videoId: string,
+  filename: string,
+  thumbnailFilename?: string,
+) {
   return getVideoDocument(videoId).set(
     {
       filename,
       status: 'processed',
+      thumbnailFilename: thumbnailFilename ?? FieldValue.delete(),
       processingStartedAt: FieldValue.delete(),
       lastProcessingError: FieldValue.delete(),
     },
@@ -117,6 +127,7 @@ export async function claimVideoForProcessing(
         processingAttemptCount: nextAttemptCount,
         processingStartedAt: now,
         filename: FieldValue.delete(),
+        thumbnailFilename: FieldValue.delete(),
         lastProcessingError: FieldValue.delete(),
       },
       { merge: true },
@@ -135,6 +146,7 @@ export function markVideoAsFailed(videoId: string, errorMessage: string) {
       status: 'failed',
       processingStartedAt: FieldValue.delete(),
       filename: FieldValue.delete(),
+      thumbnailFilename: FieldValue.delete(),
       lastProcessingError: errorMessage,
     },
     { merge: true },

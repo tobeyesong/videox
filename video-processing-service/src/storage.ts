@@ -32,19 +32,42 @@ export function convertVideo(rawVideoName: string, processedVideoName: string) {
     const scaleFilter =
       `scale='if(gte(iw,ih),-2,${processedVideoMaxDimension})':` +
       `'if(gte(iw,ih),${processedVideoMaxDimension},-2)',setsar=1:1`;
-    
+
     ffmpeg(`${localRawVideoPath}/${rawVideoName}`)
       // Keep the longest displayed edge at 360px and force even dimensions for H.264 output.
       .outputOptions('-vf', scaleFilter)
       .on('end', () => {
         console.log(`Video processed successfully. Saved to ${outputFilePath}`);
-        resolve(); 
+        resolve();
       })
       .on('error', (err) => {
         console.log(`Error processing video: ${err.message}`);
-        reject(err); 
+        reject(err);
       })
       .save(outputFilePath);
+  });
+}
+
+export function generateThumbnail(processedVideoName: string, thumbnailFileName: string) {
+  return new Promise<void>((resolve, reject) => {
+    ffmpeg(`${localProcessedVideoPath}/${processedVideoName}`)
+      .on('end', () => {
+        console.log(
+          `Thumbnail generated successfully. Saved to ${localProcessedVideoPath}/${thumbnailFileName}`,
+        );
+        resolve();
+      })
+      .on('error', (err) => {
+        console.log(`Error generating thumbnail: ${err.message}`);
+        reject(err);
+      })
+      .screenshots({
+        count: 1,
+        filename: thumbnailFileName,
+        folder: localProcessedVideoPath,
+        size: `${processedVideoMaxDimension}x?`,
+        timestamps: ['25%'],
+      });
   });
 }
 
@@ -83,6 +106,19 @@ export async function uploadProcessedVideo(fileName: string) {
   await bucket.file(fileName).makePublic();
 }
 
+export async function uploadProcessedThumbnail(fileName: string) {
+  const bucket = storage.bucket(processedVideoBucketName);
+
+  await bucket.upload(`${localProcessedVideoPath}/${fileName}`, {
+    destination: fileName,
+  });
+  console.log(
+    `${localProcessedVideoPath}/${fileName} uploaded to gs://${processedVideoBucketName}/${fileName}.`
+  );
+
+  await bucket.file(fileName).makePublic();
+}
+
 /**
  * @param fileName - The name of the raw file to delete from {@link rawVideoBucketName}.
  * @returns A promise that resolves when the bucket object has been deleted.
@@ -109,6 +145,10 @@ export function deleteRawVideo(fileName: string) {
  *
  */
 export function deleteProcessedVideo(fileName: string) {
+  return deleteFile(`${localProcessedVideoPath}/${fileName}`);
+}
+
+export function deleteThumbnail(fileName: string) {
   return deleteFile(`${localProcessedVideoPath}/${fileName}`);
 }
 

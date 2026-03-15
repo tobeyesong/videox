@@ -90,7 +90,7 @@ export default function Navbar() {
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             {user ? (
               <>
-                <Upload />
+                <Upload user={user} />
                 <Menu as="div" className="relative">
                   <MenuButton className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-surface px-2 py-2 text-sm font-medium text-foreground shadow-card focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15">
                     <UserAvatar

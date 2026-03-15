@@ -2,11 +2,14 @@ import express, { type Request } from 'express';
 import { PubSub, Message, Subscription, Topic } from '@google-cloud/pubsub';
 import {
   convertVideo,
+  deleteThumbnail,
   deleteProcessedVideo,
   deleteRawVideo,
   deleteRawVideoFromBucket,
   downloadRawVideo,
+  generateThumbnail,
   setupDirectories,
+  uploadProcessedThumbnail,
   uploadProcessedVideo,
 } from './storage';
 import {
@@ -226,15 +229,22 @@ function parsePushRequest(req: Request) {
   return parseProcessingPayload(payloadText, attributes, messageIdValue, sourceSubscription);
 }
 
-async function cleanupLocalFiles(inputFileName: string, outputFileName: string) {
-  const cleanupResults = await Promise.allSettled([
+async function cleanupLocalFiles(
+  inputFileName: string,
+  outputFileName: string,
+  thumbnailFileName?: string,
+) {
+  const cleanupTargets = [
     deleteRawVideo(inputFileName),
     deleteProcessedVideo(outputFileName),
-  ]);
+    thumbnailFileName ? deleteThumbnail(thumbnailFileName) : Promise.resolve(),
+  ];
+  const cleanupResults = await Promise.allSettled(cleanupTargets);
 
   cleanupResults.forEach((result, index) => {
     if (result.status === 'rejected') {
-      const fileName = index === 0 ? inputFileName : outputFileName;
+      const fileName =
+        index === 0 ? inputFileName : index === 1 ? outputFileName : thumbnailFileName;
       console.error(`Cleanup error for ${fileName}:`, result.reason);
     }
   });
@@ -273,6 +283,7 @@ async function publishDeadLetterMessage(event: ProcessingEvent, payload: DeadLet
 
 async function processProcessingEvent(event: ProcessingEvent): Promise<ProcessResult> {
   let outputFileName = '';
+  let thumbnailFileName = '';
   let videoId = '';
   let uid = '';
   let shouldCleanupLocalFiles = false;
@@ -282,6 +293,7 @@ async function processProcessingEvent(event: ProcessingEvent): Promise<ProcessRe
     outputFileName = `processed-${event.inputFileName}`;
     videoId = getVideoId(event.inputFileName);
     uid = getUidFromVideoId(videoId);
+    thumbnailFileName = `thumbnail-${videoId}.jpg`;
 
     if (event.eventType && event.eventType !== 'OBJECT_FINALIZE') {
       console.log(`Skipping ${event.eventType} event for ${event.inputFileName}.`);
@@ -322,7 +334,20 @@ async function processProcessingEvent(event: ProcessingEvent): Promise<ProcessRe
     console.log(`Uploading ${outputFileName}...`);
     await uploadProcessedVideo(outputFileName);
 
-    await markVideoAsProcessed(videoId, outputFileName);
+    let persistedThumbnailFileName: string | undefined;
+
+    try {
+      console.log(`Generating ${thumbnailFileName}...`);
+      await generateThumbnail(outputFileName, thumbnailFileName);
+
+      console.log(`Uploading ${thumbnailFileName}...`);
+      await uploadProcessedThumbnail(thumbnailFileName);
+      persistedThumbnailFileName = thumbnailFileName;
+    } catch (thumbnailError) {
+      console.error(`Thumbnail generation failed for ${videoId}:`, thumbnailError);
+    }
+
+    await markVideoAsProcessed(videoId, outputFileName, persistedThumbnailFileName);
 
     await deleteRawVideoFromBucket(event.inputFileName).catch((storageError) => {
       console.error(`Error deleting raw video ${event.inputFileName}:`, storageError);
@@ -366,7 +391,7 @@ async function processProcessingEvent(event: ProcessingEvent): Promise<ProcessRe
   } finally {
     if (shouldCleanupLocalFiles && event.inputFileName && outputFileName) {
       console.log('Cleaning up local files...');
-      await cleanupLocalFiles(event.inputFileName, outputFileName);
+      await cleanupLocalFiles(event.inputFileName, outputFileName, thumbnailFileName);
     }
   }
 }

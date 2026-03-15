@@ -2,7 +2,9 @@ import { httpsCallable } from "firebase/functions";
 import { functions, isFirebaseConfigured } from "@/lib/firebase";
 
 type GenerateUploadUrlRequest = {
+  description?: string;
   fileExtension: string;
+  title?: string;
 };
 
 type GenerateUploadUrlResponse = {
@@ -14,10 +16,20 @@ export interface Video {
   id?: string;
   uid?: string;
   filename?: string;
-  status?: "processing" | "processed" | "failed";
+  status?: "queued" | "processing" | "processed" | "failed";
   title?: string;
   description?: string;
+  createdAt?: number;
+  uploaderDisplayName?: string | null;
+  uploaderEmail?: string | null;
+  uploaderPhotoUrl?: string | null;
+  thumbnailFilename?: string;
 }
+
+type UploadVideoMetadata = {
+  description?: string;
+  title?: string;
+};
 
 const generateUploadUrlFunction = functions
   ? httpsCallable<GenerateUploadUrlRequest, GenerateUploadUrlResponse>(
@@ -29,7 +41,7 @@ const getVideosFunction = functions
   ? httpsCallable<Record<string, never>, Video[]>(functions, "getVideos")
   : null;
 
-export async function uploadVideo(file: File) {
+export async function uploadVideo(file: File, metadata: UploadVideoMetadata = {}) {
   if (!isFirebaseConfigured || !generateUploadUrlFunction) {
     throw new Error("Firebase functions is not initialized.");
   }
@@ -39,7 +51,13 @@ export async function uploadVideo(file: File) {
     throw new Error("Selected file must include a file extension.");
   }
 
-  const response = await generateUploadUrlFunction({ fileExtension });
+  const normalizedTitle = metadata.title?.trim();
+  const normalizedDescription = metadata.description?.trim();
+  const response = await generateUploadUrlFunction({
+    description: normalizedDescription || undefined,
+    fileExtension,
+    title: normalizedTitle || undefined,
+  });
   const uploadResult = await fetch(response.data.url, {
     method: "PUT",
     body: file,

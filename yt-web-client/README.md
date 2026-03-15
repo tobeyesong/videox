@@ -101,16 +101,16 @@ Pushes to `main` that touch `yt-web-client/` will build a Linux `amd64` image, p
 ## Upload Flow
 
 1. Sign in with Google from the navbar.
-2. Choose a video file from the upload button.
+2. Open the upload composer, pick a file, and optionally add a title and description.
 3. The client requests a signed upload URL from Firebase Functions.
 4. The browser performs a direct `PUT` upload to the raw Cloud Storage bucket.
-5. The API returns the generated file name, and the UI shows a completion alert.
+5. The upload is tracked in the activity drawer while the processor creates the final video and a generated thumbnail.
 
 ## Current Gaps
 
 - No pagination, ordering, or personalized recommendations in the feed yet
 - No progress bar or resumable upload support yet
-- No titles, descriptions, or real thumbnails shown in the UI yet
+- Older videos still use the fallback thumbnail until they are reprocessed or backfilled
 
 ## Scripts
 

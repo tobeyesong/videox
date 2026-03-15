@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ChangeEvent, useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChangeEvent, FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from "@headlessui/react";
+import type { User } from "firebase/auth";
 import {
   CheckCircleIcon,
   CloudArrowUpIcon,
@@ -17,6 +19,13 @@ import {
   getVideoTitle,
   type VideoState,
 } from "@/lib/video-presentation";
+
+const maxTitleLength = 120;
+const maxDescriptionLength = 5000;
+const uploadJobsStorageKey = "videox-upload-jobs-v1";
+const maxPersistedJobAgeMs = 2 * 24 * 60 * 60 * 1000;
+const stalledQueuedThresholdMs = 10 * 60 * 1000;
+const stalledProcessingThresholdMs = 30 * 60 * 1000;
 
 type UploadJobState = "uploading" | VideoState;
 
@@ -98,6 +107,39 @@ function formatRelativeTime(timestamp: number) {
   return `${hours}h ago`;
 }
 
+function getSuggestedTitle(fileName: string) {
+  const withoutExtension = fileName.replace(/\.[^.]+$/, "");
+  const normalizedTitle = withoutExtension.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+
+  return normalizedTitle || fileName;
+}
+
+function formatFileSize(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "File size unavailable";
+  }
+
+  const units = ["B", "KB", "MB", "GB"];
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const scaledValue = bytes / 1024 ** exponent;
+
+  return `${scaledValue.toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
+}
+
+function getJobStalledWarning(job: UploadJob) {
+  const elapsed = Date.now() - job.createdAt;
+
+  if (job.status === "queued" && elapsed > stalledQueuedThresholdMs) {
+    return "This upload has been queued for a while. Processing may not have started.";
+  }
+
+  if (job.status === "processing" && elapsed > stalledProcessingThresholdMs) {
+    return "Processing is taking longer than expected. The worker may be stalled.";
+  }
+
+  return null;
+}
+
 function reconcileUploadJob(job: UploadJob, videos: Video[]) {
   if (
     !job.rawStorageKey ||
@@ -134,15 +176,183 @@ function reconcileUploadJob(job: UploadJob, videos: Video[]) {
   };
 }
 
-export default function Upload() {
+function isUploadJob(value: unknown): value is UploadJob {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const candidate = value as Partial<UploadJob>;
+
+  return (
+    typeof candidate.createdAt === "number" &&
+    typeof candidate.detail === "string" &&
+    typeof candidate.fileName === "string" &&
+    typeof candidate.id === "string" &&
+    typeof candidate.status === "string" &&
+    typeof candidate.title === "string"
+  );
+}
+
+function loadPersistedJobs() {
+  if (typeof window === "undefined") {
+    return [] as UploadJob[];
+  }
+
+  try {
+    const rawValue = window.localStorage.getItem(uploadJobsStorageKey);
+
+    if (!rawValue) {
+      return [] as UploadJob[];
+    }
+
+    const parsedValue = JSON.parse(rawValue);
+
+    if (!Array.isArray(parsedValue)) {
+      return [] as UploadJob[];
+    }
+
+    const cutoffTimestamp = Date.now() - maxPersistedJobAgeMs;
+
+    return parsedValue
+      .filter(isUploadJob)
+      .filter((job) => job.createdAt >= cutoffTimestamp)
+      .slice(0, 12);
+  } catch {
+    return [] as UploadJob[];
+  }
+}
+
+function getVideoId(video: Video) {
+  if (typeof video.id === "string" && video.id.trim()) {
+    return video.id.trim();
+  }
+
+  const filename = video.filename?.trim();
+
+  if (!filename) {
+    return null;
+  }
+
+  return getUploadVideoId(filename.replace(/^processed-/, ""));
+}
+
+function getUploadJobVideoId(job: UploadJob) {
+  if (job.rawStorageKey) {
+    return getUploadVideoId(job.rawStorageKey);
+  }
+
+  if (job.watchFilename) {
+    return getUploadVideoId(job.watchFilename.replace(/^processed-/, ""));
+  }
+
+  return job.id.startsWith("remote-") ? job.id.slice("remote-".length) : null;
+}
+
+function createUploadJobFromVideo(video: Video): UploadJob {
+  const status = getVideoState(video);
+  const videoId = getVideoId(video);
+  const meta = getVideoStateMeta(status);
+
+  return {
+    createdAt: typeof video.createdAt === "number" ? video.createdAt : Date.now(),
+    detail:
+      status === "ready"
+        ? "Processing complete. Open the watch page to verify playback."
+        : status === "failed"
+          ? "Processing failed before a playable artifact was produced."
+          : meta.summary,
+    fileName: video.filename ?? videoId ?? getVideoTitle(video),
+    id: `remote-${videoId ?? video.filename ?? getVideoTitle(video)}`,
+    processedStorageKey: status === "ready" ? video.filename : undefined,
+    status,
+    title: getVideoTitle(video),
+    watchFilename: status === "ready" ? video.filename : undefined,
+  };
+}
+
+function mergeTrackedAndRemoteJobs(
+  currentJobs: UploadJob[],
+  videos: Video[],
+  userId?: string | null,
+) {
+  const reconciledJobs = currentJobs.map((job) => reconcileUploadJob(job, videos));
+
+  if (!userId) {
+    return reconciledJobs
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .slice(0, 12);
+  }
+
+  const mergedJobs = [...reconciledJobs];
+  const jobIndexesByVideoId = new Map<string, number>();
+
+  reconciledJobs.forEach((job, index) => {
+    const videoId = getUploadJobVideoId(job);
+
+    if (videoId) {
+      jobIndexesByVideoId.set(videoId, index);
+    }
+  });
+
+  const remoteVideos = videos
+    .filter((video) => video.uid === userId)
+    .sort(
+      (left, right) =>
+        (typeof right.createdAt === "number" ? right.createdAt : 0) -
+        (typeof left.createdAt === "number" ? left.createdAt : 0),
+    )
+    .slice(0, 12);
+
+  for (const video of remoteVideos) {
+    const videoId = getVideoId(video);
+
+    if (!videoId) {
+      continue;
+    }
+
+    const remoteJob = createUploadJobFromVideo(video);
+    const existingIndex = jobIndexesByVideoId.get(videoId);
+
+    if (typeof existingIndex === "number") {
+      const existingJob = mergedJobs[existingIndex];
+
+      mergedJobs[existingIndex] = {
+        ...remoteJob,
+        id: existingJob.id,
+        rawStorageKey: existingJob.rawStorageKey,
+      };
+      continue;
+    }
+
+    jobIndexesByVideoId.set(videoId, mergedJobs.length);
+    mergedJobs.push(remoteJob);
+  }
+
+  return mergedJobs
+    .sort((left, right) => right.createdAt - left.createdAt)
+    .slice(0, 12);
+}
+
+type UploadProps = {
+  user: User | null;
+};
+
+export default function Upload({ user }: UploadProps) {
+  const router = useRouter();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const previousJobsRef = useRef<UploadJob[]>([]);
+  const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [inputVersion, setInputVersion] = useState(0);
   const [jobs, setJobs] = useState<UploadJob[]>([]);
   const [toast, setToast] = useState<UploadToast | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftDescription, setDraftDescription] = useState("");
+  const [composerError, setComposerError] = useState<string | null>(null);
+  const [hasHydratedPersistedJobs, setHasHydratedPersistedJobs] = useState(false);
 
   const activeJobCount = jobs.filter(
     (job) => job.status === "uploading" || job.status === "queued" || job.status === "processing",
@@ -158,6 +368,24 @@ export default function Upload() {
         ? `${failedJobCount} needs attention`
         : "Recent uploads";
 
+  useEffect(() => {
+    setJobs(loadPersistedJobs());
+    setHasHydratedPersistedJobs(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hasHydratedPersistedJobs || typeof window === "undefined") {
+      return;
+    }
+
+    if (jobs.length === 0) {
+      window.localStorage.removeItem(uploadJobsStorageKey);
+      return;
+    }
+
+    window.localStorage.setItem(uploadJobsStorageKey, JSON.stringify(jobs));
+  }, [hasHydratedPersistedJobs, jobs]);
+
   const resetInput = () => {
     if (inputRef.current) {
       inputRef.current.value = "";
@@ -169,13 +397,46 @@ export default function Upload() {
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.item(0);
 
-    if (file) {
-      resetInput();
-      void handleUpload(file);
+    if (!file) {
+      return;
     }
+
+    resetInput();
+    setComposerError(null);
+    setSelectedFile(file);
+    setDraftTitle((currentTitle) => (currentTitle.trim() ? currentTitle : getSuggestedTitle(file.name)));
   };
 
-  const handleUpload = async (file: File) => {
+  const resetComposer = () => {
+    setSelectedFile(null);
+    setDraftTitle("");
+    setDraftDescription("");
+    setComposerError(null);
+  };
+
+  const openComposer = () => {
+    setComposerError(null);
+    setIsComposerOpen(true);
+  };
+
+  const closeComposer = () => {
+    if (isUploading) {
+      return;
+    }
+
+    setComposerError(null);
+    setIsComposerOpen(false);
+  };
+
+  const handleUpload = async (
+    file: File,
+    metadata: {
+      description?: string;
+      title?: string;
+    },
+  ) => {
+    const normalizedTitle = metadata.title?.trim() || getSuggestedTitle(file.name);
+    const normalizedDescription = metadata.description?.trim() || undefined;
     const jobId = createUploadJobId();
     const nextJob: UploadJob = {
       createdAt: Date.now(),
@@ -183,14 +444,17 @@ export default function Upload() {
       fileName: file.name,
       id: jobId,
       status: "uploading",
-      title: file.name,
+      title: normalizedTitle,
     };
 
     setJobs((currentJobs) => [nextJob, ...currentJobs].slice(0, 12));
 
     try {
       setIsUploading(true);
-      const response = await uploadVideo(file);
+      const response = await uploadVideo(file, {
+        description: normalizedDescription,
+        title: normalizedTitle,
+      });
 
       setJobs((currentJobs) =>
         currentJobs.map((job) =>
@@ -209,9 +473,10 @@ export default function Upload() {
         action: "drawer",
         detail: "Upload complete. Processing will continue in the background.",
         label: "Processing started",
-        title: file.name,
+        title: normalizedTitle,
         tone: "pending",
       });
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 
@@ -230,12 +495,49 @@ export default function Upload() {
         action: "drawer",
         detail: message,
         label: "Upload failed",
-        title: file.name,
+        title: normalizedTitle,
         tone: "danger",
       });
+      setComposerError(message);
+      return false;
     } finally {
       setIsUploading(false);
     }
+  };
+
+  const handleComposerSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!selectedFile) {
+      setComposerError("Choose a video file before starting the upload.");
+      return;
+    }
+
+    const normalizedTitle = draftTitle.trim();
+    const normalizedDescription = draftDescription.trim();
+
+    if (normalizedTitle.length > maxTitleLength) {
+      setComposerError(`Title must be ${maxTitleLength} characters or fewer.`);
+      return;
+    }
+
+    if (normalizedDescription.length > maxDescriptionLength) {
+      setComposerError(`Description must be ${maxDescriptionLength} characters or fewer.`);
+      return;
+    }
+
+    setComposerError(null);
+    const uploadStarted = await handleUpload(selectedFile, {
+      description: normalizedDescription,
+      title: normalizedTitle,
+    });
+
+    if (!uploadStarted) {
+      return;
+    }
+
+    setIsComposerOpen(false);
+    resetComposer();
   };
 
   useEffect(() => {
@@ -251,7 +553,7 @@ export default function Upload() {
   }, [toast]);
 
   useEffect(() => {
-    if (!hasTrackedJobs) {
+    if (!user?.uid && !hasTrackedJobs) {
       return;
     }
 
@@ -265,7 +567,7 @@ export default function Upload() {
           return;
         }
 
-        setJobs((currentJobs) => currentJobs.map((job) => reconcileUploadJob(job, videos)));
+        setJobs((currentJobs) => mergeTrackedAndRemoteJobs(currentJobs, videos, user?.uid));
       } catch {
         // Keep the current UI state if metadata polling fails temporarily.
       }
@@ -280,7 +582,7 @@ export default function Upload() {
       isCancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [hasTrackedJobs]);
+  }, [hasTrackedJobs, user?.uid]);
 
   useEffect(() => {
     const previousStatuses = new Map(
@@ -303,6 +605,7 @@ export default function Upload() {
           tone: "ready",
           watchFilename: job.watchFilename,
         });
+        router.refresh();
         break;
       }
 
@@ -336,7 +639,7 @@ export default function Upload() {
         />
         <button
           type="button"
-          onClick={() => inputRef.current?.click()}
+          onClick={openComposer}
           disabled={isUploading}
           title={isUploading ? "Uploading video..." : "Upload video"}
           className={[
@@ -364,33 +667,169 @@ export default function Upload() {
           <span className="hidden sm:inline">{isUploading ? "Uploading..." : "Upload video"}</span>
         </button>
 
-        {jobs.length > 0 ? (
-          <button
-            type="button"
-            onClick={() => {
-              setIsDrawerOpen(true);
-              setToast(null);
-            }}
-            className="inline-flex items-center gap-2 rounded-full border border-line-strong/70 bg-surface-strong px-3 py-2 text-sm font-medium text-foreground shadow-card hover:-translate-y-0.5"
-          >
-            <span
-              className={[
-                "h-2 w-2 rounded-full",
-                activeJobCount > 0
-                  ? "bg-pending"
-                  : failedJobCount > 0
-                    ? "bg-danger"
-                    : "bg-brand",
-              ].join(" ")}
-            />
-            <span className="sm:hidden">Uploads</span>
-            <span className="hidden sm:inline">{triggerLabel}</span>
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={() => {
+            setIsDrawerOpen(true);
+            setToast(null);
+          }}
+          className="inline-flex items-center gap-2 rounded-full border border-line-strong/70 bg-surface-strong px-4 py-2.5 text-sm font-medium text-foreground shadow-card hover:-translate-y-0.5"
+        >
+          <span
+            className={[
+              "h-2 w-2 rounded-full",
+              activeJobCount > 0
+                ? "bg-pending"
+                : failedJobCount > 0
+                  ? "bg-danger"
+                  : jobs.length > 0
+                    ? "bg-brand"
+                    : "bg-line-strong",
+            ].join(" ")}
+          />
+          <span className="sm:hidden">Queue</span>
+          <span className="hidden sm:inline">{jobs.length > 0 ? triggerLabel : "Queue"}</span>
+        </button>
       </div>
 
+      <Dialog open={isComposerOpen} onClose={closeComposer} className="relative z-50">
+        <DialogBackdrop
+          transition
+          className="fixed inset-0 bg-foreground/15 backdrop-blur-[3px] transition-opacity data-[closed]:opacity-0 data-[enter]:duration-300 data-[leave]:duration-200"
+        />
+
+        <div className="fixed inset-0 flex items-center justify-center p-4 sm:p-6">
+          <DialogPanel
+            transition
+            className="w-full max-w-xl rounded-[2rem] border border-line/80 bg-surface-strong p-6 shadow-panel outline-none transition duration-200 data-[closed]:scale-95 data-[closed]:opacity-0 sm:p-7"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <DialogTitle className="text-lg font-semibold text-foreground">
+                  Upload a video
+                </DialogTitle>
+                <p className="mt-2 max-w-lg text-sm leading-6 text-muted">
+                  Add the title and description now. New uploads will carry uploader metadata and
+                  get an autogenerated thumbnail once processing finishes.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeComposer}
+                disabled={isUploading}
+                className="rounded-full border border-line/70 bg-background p-2 text-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <span className="sr-only">Close upload composer</span>
+                <XMarkIcon aria-hidden="true" className="size-5" />
+              </button>
+            </div>
+
+            <form className="mt-6 space-y-5" onSubmit={handleComposerSubmit}>
+              <div className="rounded-[1.6rem] border border-line/80 bg-background px-4 py-4 shadow-card">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
+                      Video file
+                    </p>
+                    <p className="mt-2 truncate text-sm font-semibold text-foreground">
+                      {selectedFile ? selectedFile.name : "Choose a file to start the upload."}
+                    </p>
+                    {selectedFile ? (
+                      <p className="mt-1 text-sm text-muted">{formatFileSize(selectedFile.size)}</p>
+                    ) : (
+                      <p className="mt-1 text-sm text-muted">
+                        The raw file still uploads directly to Cloud Storage.
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => inputRef.current?.click()}
+                    disabled={isUploading}
+                    className="inline-flex shrink-0 items-center justify-center rounded-full border border-line-strong/70 bg-surface px-4 py-2.5 text-sm font-semibold text-foreground shadow-card hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {selectedFile ? "Choose another file" : "Choose file"}
+                  </button>
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
+                  Title
+                </span>
+                <input
+                  type="text"
+                  value={draftTitle}
+                  onChange={(event) => setDraftTitle(event.target.value)}
+                  maxLength={maxTitleLength}
+                  placeholder="Give this upload a title"
+                  className="mt-2 w-full rounded-[1.3rem] border border-line/80 bg-background px-4 py-3 text-sm text-foreground outline-none transition placeholder:text-muted focus:border-brand/45 focus:ring-4 focus:ring-brand/10"
+                />
+                <p className="mt-2 text-xs text-muted">
+                  Optional, but it will be used throughout the library and watch page.
+                </p>
+              </label>
+
+              <label className="block">
+                <span className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
+                  Description
+                </span>
+                <textarea
+                  value={draftDescription}
+                  onChange={(event) => setDraftDescription(event.target.value)}
+                  maxLength={maxDescriptionLength}
+                  rows={5}
+                  placeholder="Add context for the watch page and library cards."
+                  className="mt-2 w-full rounded-[1.3rem] border border-line/80 bg-background px-4 py-3 text-sm leading-6 text-foreground outline-none transition placeholder:text-muted focus:border-brand/45 focus:ring-4 focus:ring-brand/10"
+                />
+                <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
+                  <span>Shown directly under the title once processing completes.</span>
+                  <span>{draftDescription.length}/{maxDescriptionLength}</span>
+                </div>
+              </label>
+
+              <div className="rounded-[1.5rem] border border-line/80 bg-background px-4 py-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
+                  What this upload includes
+                </p>
+                <p className="mt-2 text-sm leading-6 text-muted">
+                  The uploader name is stored with the video, and new processed outputs generate a
+                  thumbnail automatically for the homepage and watch page.
+                </p>
+              </div>
+
+              {composerError ? (
+                <div className="rounded-[1.25rem] border border-danger/20 bg-danger-soft px-4 py-3 text-sm leading-6 text-danger">
+                  {composerError}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={closeComposer}
+                  disabled={isUploading}
+                  className="rounded-full border border-line-strong/70 bg-surface px-4 py-2.5 text-sm font-semibold text-foreground shadow-card disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUploading || !selectedFile}
+                  className="rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-card hover:-translate-y-0.5 hover:bg-brand-ink disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isUploading ? "Uploading..." : "Start upload"}
+                </button>
+              </div>
+            </form>
+          </DialogPanel>
+        </div>
+      </Dialog>
+
       {toast ? (
-        <div className="pointer-events-none fixed inset-x-0 top-20 z-40 flex justify-end px-5 sm:px-6 lg:px-8">
+        <div className="pointer-events-none fixed inset-x-0 top-20 z-[60] flex justify-end px-5 sm:px-6 lg:px-8">
           <div className="pointer-events-auto w-full max-w-md rounded-[1.35rem] border border-line/80 bg-surface-strong/95 p-4 shadow-panel backdrop-blur-sm">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -418,9 +857,10 @@ export default function Upload() {
                 ) : (
                   <button
                     type="button"
+                    onMouseDown={(event) => event.stopPropagation()}
                     onClick={() => {
-                      setIsDrawerOpen(true);
                       setToast(null);
+                      requestAnimationFrame(() => setIsDrawerOpen(true));
                     }}
                     className="text-brand-ink hover:text-brand"
                   >
@@ -461,7 +901,7 @@ export default function Upload() {
                           Upload activity
                         </DialogTitle>
                         <p className="mt-1 text-sm leading-6 text-muted">
-                          Recent uploads in this browser session.
+                          Recent uploads and pipeline activity for this account.
                         </p>
                       </div>
 
@@ -483,15 +923,28 @@ export default function Upload() {
                       <span className="text-sm text-muted">
                         {jobs.length} tracked upload{jobs.length === 1 ? "" : "s"}
                       </span>
+                      {jobs.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setJobs([])}
+                          className="ml-auto text-xs font-medium text-muted hover:text-foreground"
+                        >
+                          Clear all
+                        </button>
+                      ) : null}
                     </div>
                   </div>
 
                   <div className="relative mt-6 flex-1 px-4 sm:px-6">
                     {jobs.length === 0 ? (
                       <div className="rounded-[1.6rem] border border-dashed border-line-strong bg-background px-5 py-8 text-center">
-                        <p className="text-sm font-semibold text-foreground">No uploads yet</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          {hasHydratedPersistedJobs ? "No uploads yet" : "Loading uploads"}
+                        </p>
                         <p className="mt-2 text-sm leading-6 text-muted">
-                          Start an upload to track progress here without interrupting the page.
+                          {hasHydratedPersistedJobs
+                            ? "Start an upload to track progress here, even after a page refresh."
+                            : "Checking this browser for recent uploads and processing activity."}
                         </p>
                       </div>
                     ) : (
@@ -499,11 +952,17 @@ export default function Upload() {
                         {jobs.map((job) => {
                           const JobIcon = getUploadStateIcon(job.status);
                           const badgeTone = getUploadStateTone(job.status);
+                          const stalledWarning = getJobStalledWarning(job);
 
                           return (
                             <article
                               key={job.id}
-                              className="rounded-[1.5rem] border border-line/80 bg-background px-4 py-4 shadow-card"
+                              className={[
+                                "rounded-[1.5rem] border bg-background px-4 py-4 shadow-card",
+                                stalledWarning
+                                  ? "border-pending/40"
+                                  : "border-line/80",
+                              ].join(" ")}
                             >
                               <div className="flex items-start gap-3">
                                 <div className="rounded-full bg-surface px-2.5 py-2.5 text-muted">
@@ -518,12 +977,30 @@ export default function Upload() {
                                     <span className="text-xs font-medium uppercase tracking-[0.16em] text-muted">
                                       {formatRelativeTime(job.createdAt)}
                                     </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setJobs((current) =>
+                                          current.filter((j) => j.id !== job.id),
+                                        )
+                                      }
+                                      className="ml-auto -mr-1 -mt-1 rounded-full p-1 text-muted hover:text-foreground"
+                                      title="Dismiss"
+                                    >
+                                      <XMarkIcon aria-hidden="true" className="size-4" />
+                                    </button>
                                   </div>
 
                                   <p className="mt-3 truncate text-sm font-semibold text-foreground">
                                     {job.title}
                                   </p>
                                   <p className="mt-2 text-sm leading-6 text-muted">{job.detail}</p>
+
+                                  {stalledWarning ? (
+                                    <p className="mt-2 text-sm leading-6 text-pending">
+                                      {stalledWarning}
+                                    </p>
+                                  ) : null}
 
                                   {job.rawStorageKey ? (
                                     <p className="mt-3 truncate font-mono text-[11px] text-foreground/60">
@@ -546,7 +1023,7 @@ export default function Upload() {
                                     {job.status === "failed" ? (
                                       <button
                                         type="button"
-                                        onClick={() => inputRef.current?.click()}
+                                        onClick={openComposer}
                                         className="text-brand-ink hover:text-brand"
                                       >
                                         Upload another

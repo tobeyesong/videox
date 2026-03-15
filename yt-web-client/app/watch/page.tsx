@@ -1,15 +1,19 @@
 import Image from "next/image";
 import Link from "next/link";
 import StatusBadge from "@/app/ui/status-badge";
+import UserAvatar from "@/app/ui/user-avatar";
 import { getVideos, type Video } from "@/lib/functions";
 import {
+  getVideoCreatedAtLabel,
   getVideoDescription,
   getVideoKey,
   getStorageKeyDisplay,
   getStorageKeyTitle,
   getVideoState,
   getVideoStateMeta,
+  getVideoThumbnailUrl,
   getVideoTitle,
+  getVideoUploaderName,
   isPlayableVideo,
   type VideoState,
 } from "@/lib/video-presentation";
@@ -96,6 +100,13 @@ export default async function Watch({ searchParams }: WatchPageProps) {
     : "Metadata was not found for this storage key, but the page can still attempt to stream the processed object directly from Cloud Storage.";
   const stateTone = currentVideoMeta?.tone ?? "neutral";
   const stateLabel = currentVideoMeta?.label ?? "Direct playback";
+  const currentThumbnailUrl = currentVideo ? getVideoThumbnailUrl(currentVideo) : "/thumbnail.svg";
+  const currentUploaderName = currentVideo ? getVideoUploaderName(currentVideo) : null;
+  const currentCreatedAtLabel = currentVideo ? getVideoCreatedAtLabel(currentVideo) : null;
+  const deliveryLabel = canPlaySelectedVideo
+    ? "Processed object from Cloud\u00a0Storage"
+    : "Processed output is not ready yet";
+  const metadataSourceLabel = currentVideo ? "Firestore document" : "Storage fallback";
   const stateSummary =
     currentVideoMeta?.summary ??
     "The player is attempting playback from a known processed storage key.";
@@ -139,6 +150,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                 <div className="border-b border-line/70 bg-media-surface">
                   <video
                     controls
+                    poster={currentThumbnailUrl}
                     src={videoPrefix + selectedFilename}
                     className="aspect-video w-full bg-black"
                   />
@@ -168,19 +180,67 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                 {title}
               </h1>
 
+              {currentVideo && currentUploaderName ? (
+                <div className="mt-5 flex items-center gap-3">
+                  <UserAvatar
+                    displayName={currentVideo.uploaderDisplayName}
+                    email={currentVideo.uploaderEmail}
+                    photoUrl={currentVideo.uploaderPhotoUrl}
+                    className="h-10 w-10 border-line/60 bg-background text-xs shadow-none"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-semibold text-foreground">
+                      {currentUploaderName}
+                    </p>
+                    {currentCreatedAtLabel ? (
+                      <p className="truncate text-sm text-muted">{currentCreatedAtLabel}</p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : currentCreatedAtLabel ? (
+                <p className="mt-5 text-sm text-muted">{currentCreatedAtLabel}</p>
+              ) : null}
+
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted">
                 <span>{currentVideo ? "Processed output" : "Storage fallback"}</span>
                 <span className="hidden text-line-strong sm:inline">•</span>
                 <span>{currentVideo ? "Metadata loaded from Firestore" : "Metadata unavailable"}</span>
               </div>
 
-              <div className="mt-4 rounded-[1.25rem] border border-line/70 bg-background px-4 py-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                  Storage key
-                </p>
-                <p className="mt-2 break-all font-mono text-[12px] leading-5 text-foreground/65">
-                  {selectedFilename}
-                </p>
+              <div className="mt-6 rounded-[1.5rem] bg-background/85 px-5 py-5">
+                <dl className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                      Uploaded
+                    </dt>
+                    <dd className="mt-2 text-sm font-semibold text-foreground">
+                      {currentCreatedAtLabel ?? "Date unavailable"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                      Metadata
+                    </dt>
+                    <dd className="mt-2 text-sm font-semibold text-foreground">
+                      {metadataSourceLabel}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                      Delivery
+                    </dt>
+                    <dd className="mt-2 text-sm font-semibold text-foreground">{deliveryLabel}</dd>
+                  </div>
+                </dl>
+
+                <div className="mt-4 border-t border-line/60 pt-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                    Storage key
+                  </p>
+                  <p className="mt-2 break-all font-mono text-[12px] leading-5 text-foreground/65">
+                    {selectedFilename}
+                  </p>
+                </div>
               </div>
 
               <p className="mt-5 max-w-4xl text-sm leading-7 text-muted sm:text-base">
@@ -201,32 +261,6 @@ export default async function Watch({ searchParams }: WatchPageProps) {
               </div>
             ) : null}
 
-            <div className="mt-8 grid gap-4 sm:grid-cols-3">
-              <article className="rounded-[1.5rem] border border-line/75 bg-surface-strong p-4 shadow-card">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Delivery
-                </p>
-                <p className="mt-3 text-sm font-semibold text-foreground">
-                  Processed object from Cloud Storage
-                </p>
-              </article>
-              <article className="rounded-[1.5rem] border border-line/75 bg-surface-strong p-4 shadow-card">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Metadata
-                </p>
-                <p className="mt-3 text-sm font-semibold text-foreground">
-                  {currentVideo ? "Loaded from Firestore feed" : "Resolved from URL key"}
-                </p>
-              </article>
-              <article className="rounded-[1.5rem] border border-line/75 bg-surface-strong p-4 shadow-card">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-                  Pipeline
-                </p>
-                <p className="mt-3 text-sm font-semibold text-foreground">
-                  Cloud Run worker and signed upload flow
-                </p>
-              </article>
-            </div>
           </div>
 
           <aside className="min-w-0 xl:pt-2">
@@ -250,6 +284,9 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                 <div className="mt-6 space-y-3">
                   {relatedVideos.map((video) => {
                     const storageLabel = getStorageKeyDisplay(video.filename ?? video.id);
+                    const uploaderName = getVideoUploaderName(video);
+                    const createdAtLabel = getVideoCreatedAtLabel(video);
+                    const thumbnailUrl = getVideoThumbnailUrl(video);
 
                     return (
                       <Link
@@ -261,8 +298,8 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                           <div className="absolute inset-0 bg-gradient-to-br from-brand/10 via-white/0 to-media-strong/18" />
                           <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
                           <Image
-                            src="/thumbnail.svg"
-                            alt="Related video thumbnail"
+                            src={thumbnailUrl}
+                            alt={getVideoTitle(video)}
                             width={144}
                             height={81}
                             className="aspect-video h-full w-full object-cover opacity-95 transition duration-300 group-hover:scale-[1.03]"
@@ -276,6 +313,11 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                           <p className="line-clamp-2 text-sm font-semibold leading-6 text-foreground">
                             {getVideoTitle(video)}
                           </p>
+                          {uploaderName || createdAtLabel ? (
+                            <p className="mt-1 truncate text-sm text-muted">
+                              {[uploaderName, createdAtLabel].filter(Boolean).join(" • ")}
+                            </p>
+                          ) : null}
                           <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted">
                             {getVideoDescription(video)}
                           </p>

@@ -1,15 +1,19 @@
 import Image from "next/image";
 import Link from "next/link";
 import StatusBadge, { type StatusTone } from "@/app/ui/status-badge";
+import UserAvatar from "@/app/ui/user-avatar";
 import { getVideos, type Video } from "@/lib/functions";
 import {
+  getVideoCreatedAtLabel,
   getVideoDescription,
   getVideoKey,
   getVideoState,
   getVideoStateMeta,
   getVideoStorageKey,
   getStorageKeyDisplay,
+  getVideoThumbnailUrl,
   getVideoTitle,
+  getVideoUploaderName,
   isPlayableVideo,
   type VideoState,
 } from "@/lib/video-presentation";
@@ -79,6 +83,42 @@ function renderPlayAffordance(label: string) {
   );
 }
 
+function renderUploaderByline(video: Video, compact = false) {
+  const uploaderName = getVideoUploaderName(video);
+  const createdAtLabel = getVideoCreatedAtLabel(video);
+
+  if (!uploaderName) {
+    return createdAtLabel ? (
+      <p className={compact ? "mt-3 text-sm text-muted" : "mt-4 text-sm text-muted"}>
+        {createdAtLabel}
+      </p>
+    ) : null;
+  }
+
+  return (
+    <div className={compact ? "mt-3 flex items-center gap-3" : "mt-4 flex items-center gap-3"}>
+      <UserAvatar
+        displayName={video.uploaderDisplayName}
+        email={video.uploaderEmail}
+        photoUrl={video.uploaderPhotoUrl}
+        className={
+          compact
+            ? "h-7 w-7 border-line/60 bg-background text-[10px] shadow-none"
+            : "h-9 w-9 border-line/60 bg-background text-xs shadow-none"
+        }
+      />
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-foreground">{uploaderName}</p>
+        {createdAtLabel ? (
+          <p className={compact ? "truncate text-[13px] text-muted" : "truncate text-sm text-muted"}>
+            {createdAtLabel}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export default async function Home() {
   const { videos, errorMessage } = await loadVideoFeed();
   const displayVideos = [...videos].sort((left, right) => getSortRank(left) - getSortRank(right));
@@ -91,6 +131,7 @@ export default async function Home() {
   const featuredVideoMeta = featuredVideo ? getVideoStateMeta(featuredVideo) : null;
   const featuredStorageKey = featuredVideo ? getVideoStorageKey(featuredVideo) : null;
   const featuredIsPlayable = featuredVideo ? isPlayableVideo(featuredVideo) : false;
+  const featuredThumbnailUrl = featuredVideo ? getVideoThumbnailUrl(featuredVideo) : "/thumbnail.svg";
 
   return (
     <main
@@ -155,8 +196,8 @@ export default async function Home() {
                     <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
                     <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
                     <Image
-                      src="/thumbnail.svg"
-                      alt="Featured video preview"
+                      src={featuredThumbnailUrl}
+                      alt={getVideoTitle(featuredVideo)}
                       width={420}
                       height={236}
                       className="aspect-video w-full object-cover opacity-95 transition duration-300 group-hover:scale-[1.03]"
@@ -178,6 +219,7 @@ export default async function Home() {
                     <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
                       {getVideoTitle(featuredVideo)}
                     </p>
+                    {renderUploaderByline(featuredVideo)}
                     <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
                       {getVideoDescription(featuredVideo)}
                     </p>
@@ -199,8 +241,8 @@ export default async function Home() {
                 <div className="relative overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
                   <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
                   <Image
-                    src="/thumbnail.svg"
-                    alt="Featured video preview"
+                    src={featuredThumbnailUrl}
+                    alt={getVideoTitle(featuredVideo)}
                     width={420}
                     height={236}
                     className="aspect-video w-full object-cover opacity-95"
@@ -219,6 +261,7 @@ export default async function Home() {
                   <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
                     {getVideoTitle(featuredVideo)}
                   </p>
+                  {renderUploaderByline(featuredVideo)}
                   <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
                     {getVideoDescription(featuredVideo)}
                   </p>
@@ -316,6 +359,7 @@ export default async function Home() {
                 const accentClassName = toneAccentClassNames[meta.tone];
                 const storageKey = getVideoStorageKey(video);
                 const playable = isPlayableVideo(video);
+                const thumbnailUrl = getVideoThumbnailUrl(video);
                 const cardContent = (
                   <article
                     className={[
@@ -338,8 +382,8 @@ export default async function Home() {
                         <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
                       ) : null}
                       <Image
-                        src="/thumbnail.svg"
-                        alt="Video thumbnail"
+                        src={thumbnailUrl}
+                        alt={getVideoTitle(video)}
                         width={360}
                         height={202}
                         className={[
@@ -361,8 +405,9 @@ export default async function Home() {
                       <p className="line-clamp-2 text-xl font-semibold leading-tight text-foreground">
                         {getVideoTitle(video)}
                       </p>
-                      <p className="mt-2 text-sm font-medium text-muted">{meta.summary}</p>
-                      <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted">
+                      {renderUploaderByline(video, true)}
+                      <p className="mt-3 text-sm leading-6 text-muted">{meta.summary}</p>
+                      <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted">
                         {getVideoDescription(video)}
                       </p>
 
