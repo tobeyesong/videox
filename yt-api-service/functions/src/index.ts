@@ -28,6 +28,7 @@ function getPositiveNumberEnv(name: string, fallbackValue: number) {
 const rawVideoBucketName = process.env.RAW_VIDEO_BUCKET || "tpl-raw-videos";
 const signedUploadUrlTtlMs = getPositiveNumberEnv("UPLOAD_URL_TTL_MS", 60 * 1000);
 const videoCollectionId = "videos";
+const recentVideosLimit = 15;
 const fileExtensionPattern = /^[a-z0-9]+$/i;
 
 export interface Video {
@@ -37,6 +38,30 @@ export interface Video {
   status?: "processing" | "processed" | "failed";
   title?: string;
   description?: string;
+}
+
+function getVideoRecencyTimestamp(video: Video) {
+  const timestampPattern = /(\d{6,13})(?=(?:\.[^.]+)?$)/;
+
+  for (const value of [video.id, video.filename]) {
+    if (typeof value !== "string") {
+      continue;
+    }
+
+    const match = value.match(timestampPattern);
+
+    if (!match) {
+      continue;
+    }
+
+    const parsedTimestamp = Number(match[1]);
+
+    if (Number.isFinite(parsedTimestamp)) {
+      return parsedTimestamp;
+    }
+  }
+
+  return 0;
 }
 
 /**
@@ -116,7 +141,13 @@ export const getVideos = onCall(
     region: "us-west1",
   },
   async (): Promise<Video[]> => {
-    const querySnapshot = await firestore.collection(videoCollectionId).limit(10).get();
-    return querySnapshot.docs.map((doc) => doc.data() as Video);
+    const querySnapshot = await firestore.collection(videoCollectionId).get();
+    return querySnapshot.docs
+      .map((doc) => doc.data() as Video)
+      .sort(
+        (left, right) =>
+          getVideoRecencyTimestamp(right) - getVideoRecencyTimestamp(left),
+      )
+      .slice(0, recentVideosLimit);
   },
 );

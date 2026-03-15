@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { type Request } from 'express';
 import { PubSub, Message, Subscription, Topic } from '@google-cloud/pubsub';
 import {
   convertVideo,
@@ -17,41 +17,105 @@ import {
 
 setupDirectories();
 
+type ProcessingEvent = {
+  attributes: Record<string, string>;
+  eventType?: string;
+  inputFileName: string;
+  messageId: string;
+  payloadText: string;
+  sourceSubscription?: string;
+};
+
+type DeadLetterPayload = {
+  attemptCount: number;
+  errorMessage: string;
+  inputFileName: string;
+  uid: string;
+  videoId: string;
+};
+
+type ProcessResult =
+  | {
+      status: 'completed' | 'skipped';
+    }
+  | {
+      errorMessage: string;
+      status: 'retry';
+    }
+  | {
+      payload: DeadLetterPayload;
+      status: 'dead-letter';
+    };
+
 const app = express();
 const pubsub = new PubSub();
 
 const port = Number(process.env.PORT || 3000);
-const processingSubscriptionName = getRequiredEnv('VIDEO_PROCESSING_SUBSCRIPTION');
+const processingSubscriptionName = process.env.VIDEO_PROCESSING_SUBSCRIPTION;
 const deadLetterTopicName = process.env.VIDEO_PROCESSING_DEAD_LETTER_TOPIC;
 const maxProcessingAttempts = getPositiveNumber('MAX_PROCESSING_ATTEMPTS', 5);
 const maxSubscriberMessages = getPositiveNumber('SUBSCRIBER_MAX_MESSAGES', 1);
 const maxSubscriberStreams = getPositiveNumber('SUBSCRIBER_MAX_STREAMS', 1);
+const isPullWorkerEnabled = Boolean(processingSubscriptionName);
 
 let workerSubscription: Subscription | null = null;
 let healthServer: ReturnType<typeof app.listen> | null = null;
 let isShuttingDown = false;
 
+app.use(express.json());
+
 app.get('/healthz', (_req, res) => {
   res.status(200).json({
-    status: 'ok',
-    subscription: processingSubscriptionName,
+    deliveryModes: {
+      httpPush: true,
+      pullWorker: isPullWorkerEnabled,
+    },
     maxProcessingAttempts,
+    status: 'ok',
+    subscription: processingSubscriptionName ?? null,
   });
+});
+
+app.post('/process-video', async (req, res) => {
+  let processingEvent: ProcessingEvent;
+
+  try {
+    processingEvent = parsePushRequest(req);
+  } catch (error) {
+    console.error('Error parsing Pub/Sub push request:', error);
+    res.status(400).send('Invalid Pub/Sub message payload.');
+    return;
+  }
+
+  const result = await processProcessingEvent(processingEvent);
+
+  switch (result.status) {
+    case 'completed':
+    case 'skipped':
+      res.status(204).send();
+      return;
+    case 'dead-letter':
+      try {
+        await publishDeadLetterMessage(processingEvent, result.payload);
+        res.status(204).send();
+        return;
+      } catch (deadLetterError) {
+        console.error(
+          `Error publishing ${result.payload.videoId} to the dead-letter topic:`,
+          deadLetterError,
+        );
+        res.status(500).send('Dead-letter publish failed.');
+        return;
+      }
+    case 'retry':
+      res.status(500).send(result.errorMessage);
+      return;
+  }
 });
 
 app.use((_req, res) => {
   res.status(404).send('Not found.');
 });
-
-function getRequiredEnv(name: string) {
-  const value = process.env[name];
-
-  if (!value) {
-    throw new Error(`Missing required environment variable ${name}.`);
-  }
-
-  return value;
-}
 
 function getPositiveNumber(name: string, fallbackValue: number) {
   const rawValue = process.env[name];
@@ -69,6 +133,99 @@ function getPositiveNumber(name: string, fallbackValue: number) {
   return parsedValue;
 }
 
+function getVideoId(fileName: string) {
+  const extensionIndex = fileName.lastIndexOf('.');
+  return extensionIndex === -1 ? fileName : fileName.slice(0, extensionIndex);
+}
+
+function getUidFromVideoId(videoId: string) {
+  const separatorIndex = videoId.indexOf('-');
+  return separatorIndex === -1 ? videoId : videoId.slice(0, separatorIndex);
+}
+
+function toStringRecord(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') {
+    return {};
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      .map(([key, recordValue]) => [key, recordValue]),
+  );
+}
+
+function parseProcessingPayload(
+  payloadText: string,
+  attributes: Record<string, string>,
+  messageId: string,
+  sourceSubscription?: string,
+) {
+  const payload = payloadText ? JSON.parse(payloadText) : {};
+  const inputFileName =
+    typeof payload.name === 'string' && payload.name.length > 0
+      ? payload.name
+      : attributes.objectId;
+
+  if (!inputFileName) {
+    throw new Error('Missing object name in Pub/Sub message.');
+  }
+
+  return {
+    attributes,
+    eventType:
+      typeof payload.eventType === 'string' && payload.eventType.length > 0
+        ? payload.eventType
+        : attributes.eventType,
+    inputFileName,
+    messageId,
+    payloadText,
+    sourceSubscription,
+  } satisfies ProcessingEvent;
+}
+
+function parsePullMessage(message: Message) {
+  return parseProcessingPayload(
+    message.data.toString('utf8'),
+    message.attributes,
+    message.id,
+    processingSubscriptionName,
+  );
+}
+
+function parsePushRequest(req: Request) {
+  const body = req.body;
+
+  if (!body || typeof body !== 'object' || !('message' in body)) {
+    throw new Error('Missing Pub/Sub push message envelope.');
+  }
+
+  const message = body.message;
+
+  if (!message || typeof message !== 'object' || !('data' in message)) {
+    throw new Error('Missing Pub/Sub push data.');
+  }
+
+  const base64Data = message.data;
+
+  if (typeof base64Data !== 'string' || base64Data.length === 0) {
+    throw new Error('Pub/Sub push message data must be a non-empty base64 string.');
+  }
+
+  const payloadText = Buffer.from(base64Data, 'base64').toString('utf8');
+  const attributes = toStringRecord('attributes' in message ? message.attributes : undefined);
+  const messageIdValue =
+    'messageId' in message && typeof message.messageId === 'string'
+      ? message.messageId
+      : 'message_id' in message && typeof message.message_id === 'string'
+        ? message.message_id
+        : 'push-request';
+  const sourceSubscription =
+    'subscription' in body && typeof body.subscription === 'string' ? body.subscription : undefined;
+
+  return parseProcessingPayload(payloadText, attributes, messageIdValue, sourceSubscription);
+}
+
 async function cleanupLocalFiles(inputFileName: string, outputFileName: string) {
   const cleanupResults = await Promise.allSettled([
     deleteRawVideo(inputFileName),
@@ -83,47 +240,7 @@ async function cleanupLocalFiles(inputFileName: string, outputFileName: string) 
   });
 }
 
-function getVideoId(fileName: string) {
-  const extensionIndex = fileName.lastIndexOf('.');
-  return extensionIndex === -1 ? fileName : fileName.slice(0, extensionIndex);
-}
-
-function getUidFromVideoId(videoId: string) {
-  const separatorIndex = videoId.indexOf('-');
-  return separatorIndex === -1 ? videoId : videoId.slice(0, separatorIndex);
-}
-
-function parseProcessingMessage(message: Message) {
-  const payloadText = message.data.toString('utf8');
-  const payload = payloadText ? JSON.parse(payloadText) : {};
-  const inputFileName =
-    typeof payload.name === 'string' && payload.name.length > 0
-      ? payload.name
-      : message.attributes.objectId;
-
-  if (!inputFileName) {
-    throw new Error('Missing object name in Pub/Sub message.');
-  }
-
-  return {
-    inputFileName,
-    eventType:
-      typeof payload.eventType === 'string' && payload.eventType.length > 0
-        ? payload.eventType
-        : message.attributes.eventType,
-  };
-}
-
-async function publishDeadLetterMessage(
-  message: Message,
-  payload: {
-    attemptCount: number;
-    errorMessage: string;
-    inputFileName: string;
-    videoId: string;
-    uid: string;
-  },
-) {
+async function publishDeadLetterMessage(event: ProcessingEvent, payload: DeadLetterPayload) {
   if (!deadLetterTopicName) {
     console.warn(
       `Retry limit reached for ${payload.videoId}, but VIDEO_PROCESSING_DEAD_LETTER_TOPIC is not configured.`,
@@ -137,16 +254,16 @@ async function publishDeadLetterMessage(
     data: Buffer.from(
       JSON.stringify({
         ...payload,
-        originalMessageId: message.id,
-        originalAttributes: message.attributes,
-        originalPayload: message.data.toString('utf8'),
+        originalAttributes: event.attributes,
+        originalMessageId: event.messageId,
+        originalPayload: event.payloadText,
         publishedAt: new Date().toISOString(),
       }),
     ),
     attributes: {
-      sourceSubscription: processingSubscriptionName,
-      originalMessageId: message.id,
       attemptCount: String(payload.attemptCount),
+      originalMessageId: event.messageId,
+      sourceSubscription: event.sourceSubscription ?? 'http-push',
       videoId: payload.videoId,
     },
   });
@@ -154,8 +271,7 @@ async function publishDeadLetterMessage(
   console.log(`Published ${payload.videoId} to dead-letter topic ${deadLetterTopicName}.`);
 }
 
-async function handleProcessingMessage(message: Message) {
-  let inputFileName = '';
+async function processProcessingEvent(event: ProcessingEvent): Promise<ProcessResult> {
   let outputFileName = '';
   let videoId = '';
   let uid = '';
@@ -163,17 +279,13 @@ async function handleProcessingMessage(message: Message) {
   let attemptCount = 0;
 
   try {
-    const parsedMessage = parseProcessingMessage(message);
-
-    inputFileName = parsedMessage.inputFileName;
-    outputFileName = `processed-${inputFileName}`;
-    videoId = getVideoId(inputFileName);
+    outputFileName = `processed-${event.inputFileName}`;
+    videoId = getVideoId(event.inputFileName);
     uid = getUidFromVideoId(videoId);
 
-    if (parsedMessage.eventType && parsedMessage.eventType !== 'OBJECT_FINALIZE') {
-      console.log(`Skipping ${parsedMessage.eventType} event for ${inputFileName}.`);
-      message.ack();
-      return;
+    if (event.eventType && event.eventType !== 'OBJECT_FINALIZE') {
+      console.log(`Skipping ${event.eventType} event for ${event.inputFileName}.`);
+      return { status: 'skipped' };
     }
 
     const claimResult = await claimVideoForProcessing(videoId, uid, maxProcessingAttempts);
@@ -181,88 +293,125 @@ async function handleProcessingMessage(message: Message) {
 
     if (claimResult.status === 'skipped') {
       if (claimResult.reason === 'exhausted') {
-        await publishDeadLetterMessage(message, {
-          attemptCount,
-          errorMessage: 'Retry limit already exceeded before processing resumed.',
-          inputFileName,
-          videoId,
-          uid,
-        });
+        return {
+          payload: {
+            attemptCount,
+            errorMessage: 'Retry limit already exceeded before processing resumed.',
+            inputFileName: event.inputFileName,
+            uid,
+            videoId,
+          },
+          status: 'dead-letter',
+        };
       }
 
       console.log(`Skipping ${videoId}: ${claimResult.reason}.`);
-      message.ack();
-      return;
+      return { status: 'skipped' };
     }
 
     shouldCleanupLocalFiles = true;
 
     console.log(`Processing ${videoId}, attempt ${attemptCount}/${maxProcessingAttempts}.`);
 
-    console.log(`Downloading ${inputFileName}...`);
-    await downloadRawVideo(inputFileName);
+    console.log(`Downloading ${event.inputFileName}...`);
+    await downloadRawVideo(event.inputFileName);
 
-    console.log(`Converting ${inputFileName}...`);
-    await convertVideo(inputFileName, outputFileName);
+    console.log(`Converting ${event.inputFileName}...`);
+    await convertVideo(event.inputFileName, outputFileName);
 
     console.log(`Uploading ${outputFileName}...`);
     await uploadProcessedVideo(outputFileName);
 
     await markVideoAsProcessed(videoId, outputFileName);
 
-    await deleteRawVideoFromBucket(inputFileName).catch((storageError) => {
-      console.error(`Error deleting raw video ${inputFileName}:`, storageError);
+    await deleteRawVideoFromBucket(event.inputFileName).catch((storageError) => {
+      console.error(`Error deleting raw video ${event.inputFileName}:`, storageError);
     });
 
     console.log(`Video processing complete for ${videoId}.`);
-    message.ack();
+    return { status: 'completed' };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
-    console.error(`Error processing ${videoId || inputFileName || message.id}:`, error);
+    console.error(`Error processing ${videoId || event.inputFileName || event.messageId}:`, error);
 
-    if (!inputFileName || !videoId) {
-      console.error(`Acknowledging malformed Pub/Sub message ${message.id}.`);
-      message.ack();
-      return;
+    if (!videoId) {
+      return {
+        errorMessage: 'Unable to map the upload to a video document.',
+        status: 'retry',
+      };
     }
 
-    if (videoId) {
-      await markVideoAsFailed(videoId, errorMessage).catch((firestoreError) => {
-        console.error(`Error marking ${videoId} as failed:`, firestoreError);
-      });
-    }
+    await markVideoAsFailed(videoId, errorMessage).catch((firestoreError) => {
+      console.error(`Error marking ${videoId} as failed:`, firestoreError);
+    });
 
-    if (attemptCount >= maxProcessingAttempts && videoId && inputFileName) {
-      try {
-        await publishDeadLetterMessage(message, {
+    if (attemptCount >= maxProcessingAttempts) {
+      return {
+        payload: {
           attemptCount,
           errorMessage,
-          inputFileName,
-          videoId,
+          inputFileName: event.inputFileName,
           uid,
-        });
-        message.ack();
-        return;
-      } catch (deadLetterError) {
-        console.error(`Error publishing ${videoId} to the dead-letter topic:`, deadLetterError);
-      }
+          videoId,
+        },
+        status: 'dead-letter',
+      };
     }
 
-    message.nack();
+    return {
+      errorMessage,
+      status: 'retry',
+    };
   } finally {
-    if (shouldCleanupLocalFiles && inputFileName && outputFileName) {
+    if (shouldCleanupLocalFiles && event.inputFileName && outputFileName) {
       console.log('Cleaning up local files...');
-      await cleanupLocalFiles(inputFileName, outputFileName);
+      await cleanupLocalFiles(event.inputFileName, outputFileName);
     }
   }
+}
+
+async function handlePullMessage(message: Message) {
+  let processingEvent: ProcessingEvent;
+
+  try {
+    processingEvent = parsePullMessage(message);
+  } catch (error) {
+    console.error(`Acknowledging malformed Pub/Sub message ${message.id}:`, error);
+    message.ack();
+    return;
+  }
+
+  const result = await processProcessingEvent(processingEvent);
+
+  if (result.status === 'completed' || result.status === 'skipped') {
+    message.ack();
+    return;
+  }
+
+  if (result.status === 'dead-letter') {
+    try {
+      await publishDeadLetterMessage(processingEvent, result.payload);
+      message.ack();
+      return;
+    } catch (deadLetterError) {
+      console.error(
+        `Error publishing ${result.payload.videoId} to the dead-letter topic:`,
+        deadLetterError,
+      );
+      message.nack();
+      return;
+    }
+  }
+
+  message.nack();
 }
 
 async function startHealthServer() {
   return new Promise<void>((resolve, reject) => {
     healthServer = app
       .listen(port, () => {
-        console.log(`Health server is running at http://localhost:${port}`);
+        console.log(`Processor service is running at http://localhost:${port}`);
         resolve();
       })
       .on('error', reject);
@@ -270,6 +419,11 @@ async function startHealthServer() {
 }
 
 function startWorker() {
+  if (!processingSubscriptionName) {
+    console.log('VIDEO_PROCESSING_SUBSCRIPTION not set. Running in HTTP push mode only.');
+    return;
+  }
+
   workerSubscription = pubsub.subscription(processingSubscriptionName, {
     flowControl: {
       allowExcessMessages: false,
@@ -293,11 +447,11 @@ function startWorker() {
   });
 
   workerSubscription.on('message', (message) => {
-    void handleProcessingMessage(message);
+    void handlePullMessage(message);
   });
 
   console.log(
-    `Worker subscribed to ${processingSubscriptionName} with max ${maxSubscriberMessages} in-flight message(s).`,
+    `Pull worker subscribed to ${processingSubscriptionName} with max ${maxSubscriberMessages} in-flight message(s).`,
   );
 }
 
@@ -307,7 +461,7 @@ async function shutdown(signal: string) {
   }
 
   isShuttingDown = true;
-  console.log(`Received ${signal}. Shutting down video worker...`);
+  console.log(`Received ${signal}. Shutting down video processor...`);
 
   const shutdownResults = await Promise.allSettled([
     workerSubscription?.close(),
@@ -349,6 +503,6 @@ process.on('SIGTERM', () => {
 });
 
 void main().catch((error) => {
-  console.error('Video processing worker failed to start:', error);
+  console.error('Video processing service failed to start:', error);
   process.exit(1);
 });
