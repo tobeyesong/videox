@@ -62,6 +62,23 @@ function renderSummaryStat(label: string, value: number, toneClassName: string) 
   );
 }
 
+function renderPlayAffordance(label: string) {
+  return (
+    <span className="inline-flex items-center gap-2 rounded-full border border-white/75 bg-white/92 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-card">
+      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand text-white">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          className="h-2.5 w-2.5 translate-x-[0.5px] fill-current"
+        >
+          <path d="M3 2.3v7.4L9 6 3 2.3Z" />
+        </svg>
+      </span>
+      {label}
+    </span>
+  );
+}
+
 export default async function Home() {
   const { videos, errorMessage } = await loadVideoFeed();
   const displayVideos = [...videos].sort((left, right) => getSortRank(left) - getSortRank(right));
@@ -73,6 +90,7 @@ export default async function Home() {
   const featuredVideo = readyVideos[0] ?? displayVideos[0] ?? null;
   const featuredVideoMeta = featuredVideo ? getVideoStateMeta(featuredVideo) : null;
   const featuredStorageKey = featuredVideo ? getVideoStorageKey(featuredVideo) : null;
+  const featuredIsPlayable = featuredVideo ? isPlayableVideo(featuredVideo) : false;
 
   return (
     <main
@@ -127,45 +145,96 @@ export default async function Home() {
           </div>
 
           {featuredVideo ? (
-            <article className="min-w-0 rounded-[2rem] border border-line/80 bg-surface-strong p-4 shadow-card">
-              <div className="relative overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
-                <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
-                <Image
-                  src="/thumbnail.svg"
-                  alt="Featured video preview"
-                  width={420}
-                  height={236}
-                  className="aspect-video w-full object-cover opacity-95"
-                />
-                <div className="absolute left-3 top-3">
-                  <StatusBadge tone={featuredVideoMeta?.tone ?? "neutral"}>
-                    {featuredVideoMeta?.label ?? "Library item"}
-                  </StatusBadge>
-                </div>
-              </div>
+            featuredIsPlayable ? (
+              <Link
+                href={{ pathname: "/watch", query: { v: featuredVideo.filename } }}
+                className="group block rounded-[2rem] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 active:scale-[0.985]"
+              >
+                <article className="min-w-0 rounded-[2rem] border border-line/80 bg-surface-strong p-4 shadow-card transition duration-200 group-hover:border-brand/25 group-hover:shadow-panel group-active:border-brand/35">
+                  <div className="relative overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
+                    <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
+                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
+                    <Image
+                      src="/thumbnail.svg"
+                      alt="Featured video preview"
+                      width={420}
+                      height={236}
+                      className="aspect-video w-full object-cover opacity-95 transition duration-300 group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute left-3 top-3">
+                      <StatusBadge tone={featuredVideoMeta?.tone ?? "neutral"}>
+                        {featuredVideoMeta?.label ?? "Library item"}
+                      </StatusBadge>
+                    </div>
+                    <div className="absolute bottom-3 right-3">
+                      {renderPlayAffordance("Watch")}
+                    </div>
+                  </div>
 
-              <div className="px-1 pb-1 pt-5">
-                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">
-                  {featuredVideoMeta?.eyebrow ?? "Current focus"}
-                </p>
-                <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
-                  {getVideoTitle(featuredVideo)}
-                </p>
-                <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
-                  {getVideoDescription(featuredVideo)}
-                </p>
-                <div className="mt-5 flex items-center justify-between gap-4 border-t border-line/70 pt-4">
-                  <p className="text-sm font-semibold text-foreground">
-                    {featuredVideoMeta?.action ?? "Open item"}
-                  </p>
-                  {featuredStorageKey ? (
-                    <p className="truncate font-mono text-[11px] text-foreground/60">
-                      {getStorageKeyDisplay(featuredStorageKey)}
+                  <div className="px-1 pb-1 pt-5">
+                    <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">
+                      {featuredVideoMeta?.eyebrow ?? "Current focus"}
                     </p>
-                  ) : null}
+                    <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
+                      {getVideoTitle(featuredVideo)}
+                    </p>
+                    <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
+                      {getVideoDescription(featuredVideo)}
+                    </p>
+                    <div className="mt-5 flex items-center justify-between gap-4 border-t border-line/70 pt-4">
+                      <p className="text-sm font-semibold text-foreground transition group-hover:text-brand-ink">
+                        {featuredVideoMeta?.action ?? "Open item"}
+                      </p>
+                      {featuredStorageKey ? (
+                        <p className="truncate font-mono text-[11px] text-foreground/60">
+                          {getStorageKeyDisplay(featuredStorageKey)}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                </article>
+              </Link>
+            ) : (
+              <article className="min-w-0 rounded-[2rem] border border-line/80 bg-surface-strong p-4 shadow-card">
+                <div className="relative overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
+                  <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
+                  <Image
+                    src="/thumbnail.svg"
+                    alt="Featured video preview"
+                    width={420}
+                    height={236}
+                    className="aspect-video w-full object-cover opacity-95"
+                  />
+                  <div className="absolute left-3 top-3">
+                    <StatusBadge tone={featuredVideoMeta?.tone ?? "neutral"}>
+                      {featuredVideoMeta?.label ?? "Library item"}
+                    </StatusBadge>
+                  </div>
                 </div>
-              </div>
-            </article>
+
+                <div className="px-1 pb-1 pt-5">
+                  <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">
+                    {featuredVideoMeta?.eyebrow ?? "Current focus"}
+                  </p>
+                  <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
+                    {getVideoTitle(featuredVideo)}
+                  </p>
+                  <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
+                    {getVideoDescription(featuredVideo)}
+                  </p>
+                  <div className="mt-5 flex items-center justify-between gap-4 border-t border-line/70 pt-4">
+                    <p className="text-sm font-semibold text-foreground">
+                      {featuredVideoMeta?.action ?? "Open item"}
+                    </p>
+                    {featuredStorageKey ? (
+                      <p className="truncate font-mono text-[11px] text-foreground/60">
+                        {getStorageKeyDisplay(featuredStorageKey)}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </article>
+            )
           ) : (
             <article className="rounded-[2rem] border border-dashed border-line bg-surface-strong p-6 shadow-card">
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-ink">
@@ -246,21 +315,46 @@ export default async function Home() {
                 const meta = getVideoStateMeta(video);
                 const accentClassName = toneAccentClassNames[meta.tone];
                 const storageKey = getVideoStorageKey(video);
+                const playable = isPlayableVideo(video);
                 const cardContent = (
-                  <article className="min-w-0 flex h-full flex-col rounded-[1.9rem] border border-line/80 bg-surface-strong p-4 shadow-card">
-                    <div className={`h-1.5 w-24 rounded-full ${accentClassName}`} />
+                  <article
+                    className={[
+                      "min-w-0 flex h-full flex-col rounded-[1.9rem] border border-line/80 bg-surface-strong p-4 shadow-card transition duration-200",
+                      playable
+                        ? "group-hover:border-brand/25 group-hover:shadow-panel group-active:border-brand/35"
+                        : "",
+                    ].join(" ")}
+                  >
+                    <div
+                      className={[
+                        "h-1.5 w-24 rounded-full transition-all duration-200",
+                        accentClassName,
+                        playable ? "group-hover:w-32" : "",
+                      ].join(" ")}
+                    />
                     <div className="relative mt-4 overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
                       <div className="absolute inset-0 bg-gradient-to-br from-brand/10 via-white/0 to-media-strong/18" />
+                      {playable ? (
+                        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
+                      ) : null}
                       <Image
                         src="/thumbnail.svg"
                         alt="Video thumbnail"
                         width={360}
                         height={202}
-                        className="aspect-video w-full object-cover opacity-95"
+                        className={[
+                          "aspect-video w-full object-cover opacity-95 transition duration-300",
+                          playable ? "group-hover:scale-[1.03]" : "",
+                        ].join(" ")}
                       />
                       <div className="absolute left-3 top-3">
                         <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
                       </div>
+                      {playable ? (
+                        <div className="absolute bottom-3 right-3">
+                          {renderPlayAffordance("Watch")}
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="min-w-0 flex flex-1 flex-col px-1 pb-1 pt-5">
@@ -273,7 +367,14 @@ export default async function Home() {
                       </p>
 
                       <div className="mt-auto border-t border-line/70 pt-4">
-                        <p className="text-sm font-semibold text-foreground">{meta.action}</p>
+                        <p
+                          className={[
+                            "text-sm font-semibold text-foreground transition",
+                            playable ? "group-hover:text-brand-ink" : "",
+                          ].join(" ")}
+                        >
+                          {meta.action}
+                        </p>
                         {storageKey ? (
                           <p className="mt-2 truncate font-mono text-[11px] text-foreground/60">
                             {getStorageKeyDisplay(storageKey)}
@@ -288,7 +389,7 @@ export default async function Home() {
                   <Link
                     key={getVideoKey(video)}
                     href={{ pathname: "/watch", query: { v: video.filename } }}
-                    className="group block transition hover:-translate-y-1"
+                    className="group block cursor-pointer rounded-[1.9rem] transition duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 active:scale-[0.985]"
                   >
                     {cardContent}
                   </Link>

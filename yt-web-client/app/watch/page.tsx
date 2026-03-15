@@ -55,6 +55,23 @@ function getSortRank(video: Video) {
   return ranks[state];
 }
 
+function renderPlayAffordance(label: string) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/75 bg-white/92 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-card">
+      <span className="inline-flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full bg-brand text-white">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          className="h-2 w-2 translate-x-[0.5px] fill-current"
+        >
+          <path d="M3 2.3v7.4L9 6 3 2.3Z" />
+        </svg>
+      </span>
+      {label}
+    </span>
+  );
+}
+
 export default async function Watch({ searchParams }: WatchPageProps) {
   const resolvedSearchParams = await searchParams;
   const selectedFilename = Array.isArray(resolvedSearchParams.v)
@@ -238,17 +255,21 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                       <Link
                         key={getVideoKey(video)}
                         href={{ pathname: "/watch", query: { v: video.filename } }}
-                        className="group flex gap-4 rounded-[1.4rem] p-2 hover:bg-surface"
+                        className="group flex gap-4 rounded-[1.4rem] border border-transparent p-2 transition duration-200 hover:border-brand/20 hover:bg-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 active:scale-[0.985]"
                       >
                         <div className="relative w-36 shrink-0 overflow-hidden rounded-[1rem] border border-line/70 bg-media-surface">
                           <div className="absolute inset-0 bg-gradient-to-br from-brand/10 via-white/0 to-media-strong/18" />
+                          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
                           <Image
                             src="/thumbnail.svg"
                             alt="Related video thumbnail"
                             width={144}
                             height={81}
-                            className="aspect-video h-full w-full object-cover opacity-95"
+                            className="aspect-video h-full w-full object-cover opacity-95 transition duration-300 group-hover:scale-[1.03]"
                           />
+                          <div className="absolute bottom-2 right-2">
+                            {renderPlayAffordance("Watch")}
+                          </div>
                         </div>
 
                         <div className="min-w-0">
