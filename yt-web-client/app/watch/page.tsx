@@ -104,9 +104,6 @@ export default async function Watch({ searchParams }: WatchPageProps) {
   const currentCreatedAtLabel = currentVideo ? getVideoCreatedAtLabel(currentVideo) : null;
   const qualityLabel = canPlaySelectedVideo ? "360p" : "Pending";
   const formatLabel = canPlaySelectedVideo ? "MP4" : "\u2014";
-  const stateSummary =
-    currentVideoMeta?.summary ??
-    "The player is attempting playback from a known processed storage key.";
 
   return (
     <main
@@ -162,7 +159,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
         <section className="mt-6 grid gap-10 xl:grid-cols-[minmax(0,1.55fr)_21rem]">
           <div className="min-w-0">
             {canPlaySelectedVideo ? (
-              <article className="overflow-hidden rounded-[2rem] bg-surface-strong shadow-panel">
+              <article className="overflow-hidden rounded-[2rem] border-t-4 border-brand bg-surface-strong shadow-panel">
                 <div className="bg-media-surface">
                   <video
                     controls
@@ -187,12 +184,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
             )}
 
             <div className="mt-6">
-              <div className="flex flex-wrap items-center gap-3">
-                <StatusBadge tone={stateTone}>{stateLabel}</StatusBadge>
-                <p className="text-xs text-muted">{stateSummary}</p>
-              </div>
-
-              <h1 className="mt-4 max-w-3xl font-display text-3xl leading-tight tracking-[-0.03em] text-foreground sm:text-4xl">
+              <h1 className="max-w-3xl font-display text-3xl leading-tight tracking-[-0.03em] text-foreground sm:text-4xl">
                 {title}
               </h1>
 
@@ -217,32 +209,21 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                 <p className="mt-5 text-sm text-muted">{currentCreatedAtLabel}</p>
               ) : null}
 
-              <div className="mt-6 rounded-[1.5rem] bg-background/85 px-5 py-5">
-                <dl className="grid gap-4 sm:grid-cols-3">
-                  <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                      Uploaded
-                    </dt>
-                    <dd className="mt-2 text-sm font-semibold text-foreground">
-                      {currentCreatedAtLabel ?? "Date unavailable"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                      Quality
-                    </dt>
-                    <dd className="mt-2 text-sm font-semibold text-foreground">
-                      {qualityLabel}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                      Format
-                    </dt>
-                    <dd className="mt-2 text-sm font-semibold text-foreground">{formatLabel}</dd>
-                  </div>
-                </dl>
-              </div>
+              <p className="mt-5 max-w-4xl text-sm leading-relaxed text-muted sm:text-base">
+                {description}
+              </p>
+
+              <p className="mt-5 flex flex-wrap items-center gap-x-2 text-sm text-muted">
+                <span className="font-semibold text-foreground">{qualityLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-semibold text-foreground">{formatLabel}</span>
+                {currentCreatedAtLabel ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Uploaded {currentCreatedAtLabel}</span>
+                  </>
+                ) : null}
+              </p>
 
               <details className="mt-4 rounded-[1.5rem] bg-background/60 px-5 py-4">
                 <summary className="cursor-pointer select-none text-[11px] font-semibold uppercase tracking-[0.18em] text-muted hover:text-foreground">
@@ -277,10 +258,6 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                   </div>
                 </dl>
               </details>
-
-              <p className="mt-5 max-w-4xl text-sm leading-relaxed text-muted sm:text-base">
-                {description}
-              </p>
             </div>
 
             {!currentVideo ? (
@@ -305,8 +282,22 @@ export default async function Watch({ searchParams }: WatchPageProps) {
               </h2>
 
               {relatedVideos.length === 0 ? (
-                <div className="mt-4 rounded-[1.5rem] bg-surface-muted px-4 py-4 text-sm leading-6 text-muted">
-                  More processed uploads will appear here as the library fills out.
+                <div className="mt-4 rounded-[1.5rem] bg-surface-muted px-5 py-5 text-center">
+                  <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-brand-soft">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-5 w-5 text-brand">
+                      <path
+                        d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"
+                        fill="currentColor"
+                        opacity="0.2"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </div>
+                  <p className="text-sm leading-6 text-muted">
+                    More processed uploads will appear here as the library fills out.
+                  </p>
                 </div>
               ) : (
                 <div className="mt-4 space-y-3">
@@ -321,16 +312,15 @@ export default async function Watch({ searchParams }: WatchPageProps) {
                         href={{ pathname: "/watch", query: { v: video.filename } }}
                         className="group flex gap-4 rounded-[1.4rem] p-2 transition duration-200 hover:bg-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 active:scale-[0.985]"
                       >
-                        <div className="relative w-36 shrink-0 overflow-hidden rounded-[1rem] bg-media-surface shadow-sm">
-                          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
+                        <div className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-[1rem] bg-media-surface shadow-sm">
+                          <div className="absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
                           <Image
                             src={thumbnailUrl}
                             alt={getVideoTitle(video)}
-                            width={144}
-                            height={81}
-                            className="aspect-video h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                            fill
+                            className="object-cover transition duration-300 group-hover:scale-[1.03]"
                           />
-                          <div className="absolute bottom-2 right-2 opacity-0 transition group-hover:opacity-100">
+                          <div className="absolute bottom-2 right-2 z-10 opacity-0 transition group-hover:opacity-100">
                             {renderPlayAffordance("Watch")}
                           </div>
                         </div>
