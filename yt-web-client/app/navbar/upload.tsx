@@ -404,6 +404,9 @@ export default function Upload({ user }: UploadProps) {
   const hasTrackedJobs = jobs.some((job) => job.status === "queued" || job.status === "processing");
   const triggerTone =
     activeJobCount > 0 ? "pending" : failedJobCount > 0 ? "danger" : "neutral";
+  const hasClearableJobs = jobs.some(
+    (job) => job.status !== "uploading" && job.status !== "queued" && job.status !== "processing",
+  );
   const triggerLabel =
     activeJobCount > 0
       ? `${activeJobCount} in progress`
@@ -413,6 +416,8 @@ export default function Upload({ user }: UploadProps) {
 
   useEffect(() => {
     dismissedVideoIdsRef.current = loadDismissedVideoIds();
+    // Hydrate browser-owned activity after the client mounts.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setJobs(loadPersistedJobs());
     setHasHydratedPersistedJobs(true);
   }, []);
@@ -478,8 +483,13 @@ export default function Upload({ user }: UploadProps) {
 
   const handleClearAll = () => {
     const next = new Set(dismissedVideoIdsRef.current);
+    const activeStatuses: Set<UploadJobState> = new Set(["uploading", "queued", "processing"]);
 
     for (const job of jobs) {
+      if (activeStatuses.has(job.status)) {
+        continue;
+      }
+
       const videoId = getUploadJobVideoId(job);
 
       if (videoId) {
@@ -489,7 +499,7 @@ export default function Upload({ user }: UploadProps) {
 
     dismissedVideoIdsRef.current = next;
     persistDismissedVideoIds(next);
-    setJobs([]);
+    setJobs((current) => current.filter((job) => activeStatuses.has(job.status)));
   };
 
   const closeComposer = () => {
@@ -693,6 +703,8 @@ export default function Upload({ user }: UploadProps) {
       }
 
       if (job.status === "ready") {
+        // Surface a toast only when a background job crosses into a terminal state.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setToast({
           action: "watch",
           detail: "Processing finished. The watch page is ready.",
@@ -706,6 +718,7 @@ export default function Upload({ user }: UploadProps) {
       }
 
       if (job.status === "failed") {
+        // Surface a toast only when a background job crosses into a terminal state.
         setToast({
           action: "drawer",
           detail: "Processing failed before a playable artifact was produced.",
@@ -718,7 +731,7 @@ export default function Upload({ user }: UploadProps) {
     }
 
     previousJobsRef.current = jobs;
-  }, [jobs]);
+  }, [jobs, router]);
 
   return (
     <>
@@ -727,6 +740,7 @@ export default function Upload({ user }: UploadProps) {
           key={inputVersion}
           ref={inputRef}
           id={inputId}
+          name="video"
           className="hidden"
           type="file"
           accept="video/*"
@@ -739,10 +753,10 @@ export default function Upload({ user }: UploadProps) {
           disabled={isUploading}
           title={isUploading ? "Uploading video..." : "Upload video"}
           className={[
-            "inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold shadow-card",
+            "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg py-2 pl-2 pr-3 text-sm font-medium transition-[scale,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:not-disabled:scale-[0.96]",
             isUploading
               ? "cursor-wait border border-line-strong bg-surface-strong text-muted"
-              : "cursor-pointer bg-brand text-white hover:-translate-y-0.5 hover:bg-brand-ink",
+              : "cursor-pointer bg-brand text-white hover:bg-brand-ink",
           ].join(" ")}
         >
           <span className="sr-only">{isUploading ? "Uploading video" : "Upload video"}</span>
@@ -752,7 +766,7 @@ export default function Upload({ user }: UploadProps) {
             viewBox="0 0 24 24"
             strokeWidth={1.2}
             stroke="currentColor"
-            className="h-5 w-5"
+            className="size-5"
           >
             <path
               strokeLinecap="round"
@@ -769,11 +783,11 @@ export default function Upload({ user }: UploadProps) {
             setIsDrawerOpen(true);
             setToast(null);
           }}
-          className="inline-flex items-center gap-2 rounded-full border border-line-strong/70 bg-surface-strong px-4 py-2.5 text-sm font-medium text-foreground shadow-card hover:-translate-y-0.5"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-surface-strong px-3 py-2 text-sm font-medium text-foreground shadow-card transition-[scale,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:shadow-panel active:scale-[0.96]"
         >
           <span
             className={[
-              "h-2 w-2 rounded-full",
+              "size-2 rounded-full",
               activeJobCount > 0
                 ? "bg-pending"
                 : failedJobCount > 0
@@ -791,13 +805,13 @@ export default function Upload({ user }: UploadProps) {
       <Dialog open={isComposerOpen} onClose={closeComposer} className="relative z-50">
         <DialogBackdrop
           transition
-          className="fixed inset-0 bg-foreground/15 backdrop-blur-[3px] transition-opacity data-[closed]:opacity-0 data-[enter]:duration-300 data-[leave]:duration-200"
+          className="fixed inset-0 bg-black/72 backdrop-blur-[3px] transition-opacity data-closed:opacity-0 data-enter:duration-200 data-leave:duration-150"
         />
 
         <div className="fixed inset-0 flex items-center justify-center p-4 sm:p-6">
           <DialogPanel
             transition
-            className="w-full max-w-xl rounded-[2rem] border border-line/80 bg-surface-strong p-6 shadow-panel outline-none transition duration-200 data-[closed]:scale-95 data-[closed]:opacity-0 sm:p-7"
+            className="w-full max-w-xl rounded-2xl bg-surface-strong p-6 shadow-panel outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-closed:scale-95 data-closed:opacity-0 sm:p-7"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
@@ -814,7 +828,7 @@ export default function Upload({ user }: UploadProps) {
                 type="button"
                 onClick={closeComposer}
                 disabled={isUploading}
-                className="rounded-full border border-line/70 bg-background p-2 text-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+                className="relative rounded-lg bg-background p-2 text-muted transition-[scale,color] duration-150 hover:text-foreground active:not-disabled:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span className="sr-only">Close upload composer</span>
                 <XMarkIcon aria-hidden="true" className="size-5" />
@@ -822,7 +836,7 @@ export default function Upload({ user }: UploadProps) {
             </div>
 
             <form className="mt-6 space-y-5" onSubmit={handleComposerSubmit}>
-              <div className="rounded-[1.6rem] border border-line/80 bg-background px-4 py-4 shadow-card">
+              <div className="rounded-xl bg-background p-4 shadow-card">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
@@ -844,7 +858,7 @@ export default function Upload({ user }: UploadProps) {
                     type="button"
                     onClick={() => inputRef.current?.click()}
                     disabled={isUploading}
-                    className="inline-flex shrink-0 items-center justify-center rounded-full border border-line-strong/70 bg-surface px-4 py-2.5 text-sm font-semibold text-foreground shadow-card hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-surface px-3 py-2 text-sm font-medium text-foreground shadow-card transition-[scale,box-shadow] duration-150 hover:shadow-panel active:not-disabled:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {selectedFile ? "Choose another file" : "Choose file"}
                   </button>
@@ -856,12 +870,13 @@ export default function Upload({ user }: UploadProps) {
                   Title
                 </span>
                 <input
+                  name="title"
                   type="text"
                   value={draftTitle}
                   onChange={(event) => setDraftTitle(event.target.value)}
                   maxLength={maxTitleLength}
                   placeholder="Give this upload a title"
-                  className="mt-2 w-full rounded-[1.3rem] border border-line/80 bg-background px-4 py-3 text-sm text-foreground outline-none transition placeholder:text-muted focus:border-brand/45 focus:ring-4 focus:ring-brand/10"
+                  className="mt-2 w-full rounded-lg border border-line bg-background px-3 py-2.5 text-base text-foreground outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted focus:border-brand/45 focus:ring-4 focus:ring-brand/10 sm:text-sm"
                 />
                 <p className="mt-2 text-xs text-muted">
                   Optional, but it will be used throughout the library and watch page.
@@ -873,12 +888,13 @@ export default function Upload({ user }: UploadProps) {
                   Description
                 </span>
                 <textarea
+                  name="description"
                   value={draftDescription}
                   onChange={(event) => setDraftDescription(event.target.value)}
                   maxLength={maxDescriptionLength}
                   rows={5}
                   placeholder="Add context for the watch page and library cards."
-                  className="mt-2 w-full rounded-[1.3rem] border border-line/80 bg-background px-4 py-3 text-sm leading-6 text-foreground outline-none transition placeholder:text-muted focus:border-brand/45 focus:ring-4 focus:ring-brand/10"
+                  className="mt-2 w-full rounded-lg border border-line bg-background px-3 py-2.5 text-base text-foreground outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted focus:border-brand/45 focus:ring-4 focus:ring-brand/10 sm:text-sm"
                 />
                 <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
                   <span>Shown directly under the title once processing completes.</span>
@@ -886,7 +902,7 @@ export default function Upload({ user }: UploadProps) {
                 </div>
               </label>
 
-              <div className="rounded-[1.5rem] border border-line/80 bg-background px-4 py-4">
+              <div className="border-l border-line px-4 py-1">
                 <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">
                   What this upload includes
                 </p>
@@ -897,7 +913,7 @@ export default function Upload({ user }: UploadProps) {
               </div>
 
               {composerError ? (
-                <div className="rounded-[1.25rem] border border-danger/20 bg-danger-soft px-4 py-3 text-sm leading-6 text-danger">
+                <div className="border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm leading-6 text-danger">
                   {composerError}
                 </div>
               ) : null}
@@ -907,14 +923,14 @@ export default function Upload({ user }: UploadProps) {
                   type="button"
                   onClick={closeComposer}
                   disabled={isUploading}
-                  className="rounded-full border border-line-strong/70 bg-surface px-4 py-2.5 text-sm font-semibold text-foreground shadow-card disabled:cursor-not-allowed disabled:opacity-60"
+                  className="rounded-lg bg-surface px-3 py-2 text-sm font-medium text-foreground shadow-card transition-[scale,box-shadow] duration-150 hover:shadow-panel active:not-disabled:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isUploading || !selectedFile}
-                  className="rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-card hover:-translate-y-0.5 hover:bg-brand-ink disabled:cursor-not-allowed disabled:opacity-60"
+                  className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition-[scale,background-color] duration-150 hover:bg-brand-ink active:not-disabled:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isUploading ? "Uploading..." : "Start upload"}
                 </button>
@@ -926,7 +942,7 @@ export default function Upload({ user }: UploadProps) {
 
       {toast ? (
         <div className="pointer-events-none fixed inset-x-0 top-20 z-[60] flex justify-end px-5 sm:px-6 lg:px-8">
-          <div className="pointer-events-auto w-full max-w-md rounded-[1.35rem] border border-line/80 bg-surface-strong/95 p-4 shadow-panel backdrop-blur-sm">
+          <div className="pointer-events-auto w-full max-w-md rounded-xl bg-surface-strong/95 p-4 shadow-panel backdrop-blur-sm">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge
@@ -979,7 +995,7 @@ export default function Upload({ user }: UploadProps) {
       <Dialog open={isDrawerOpen} onClose={setIsDrawerOpen} className="relative z-50">
         <DialogBackdrop
           transition
-          className="fixed inset-0 bg-foreground/10 backdrop-blur-[2px] transition-opacity data-[closed]:opacity-0 data-[enter]:duration-300 data-[leave]:duration-200"
+          className="fixed inset-0 bg-black/64 backdrop-blur-[2px] transition-opacity data-closed:opacity-0 data-enter:duration-200 data-leave:duration-150"
         />
 
         <div className="fixed inset-0 overflow-hidden">
@@ -987,7 +1003,7 @@ export default function Upload({ user }: UploadProps) {
             <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10 sm:pl-16">
               <DialogPanel
                 transition
-                className="pointer-events-auto w-screen max-w-md transform transition duration-500 ease-in-out data-[closed]:translate-x-full sm:duration-700"
+                className="pointer-events-auto w-screen max-w-md transform transition-transform duration-240 ease-[cubic-bezier(0.32,0.72,0,1)] data-closed:translate-x-full"
               >
                 <div className="relative flex h-full flex-col overflow-y-auto border-l border-line/80 bg-surface-strong py-6 shadow-panel">
                   <div className="px-4 sm:px-6">
@@ -1019,7 +1035,7 @@ export default function Upload({ user }: UploadProps) {
                       <span className="text-sm text-muted">
                         {jobs.length} tracked upload{jobs.length === 1 ? "" : "s"}
                       </span>
-                      {jobs.length > 0 ? (
+                      {hasClearableJobs ? (
                         <button
                           type="button"
                           onClick={handleClearAll}
@@ -1082,6 +1098,7 @@ export default function Upload({ user }: UploadProps) {
                           const badgeTone = getUploadStateTone(job.status);
                           const stalledWarning = getJobStalledWarning(job);
                           const JobIcon = getUploadStateIcon(job.status);
+                          const isActive = job.status === "uploading" || job.status === "queued" || job.status === "processing";
 
                           return (
                             <article
@@ -1106,14 +1123,16 @@ export default function Upload({ user }: UploadProps) {
                                     <span className="text-xs font-medium uppercase tracking-[0.16em] text-muted">
                                       {formatRelativeTime(job.createdAt)}
                                     </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDismissJob(job)}
-                                      className="ml-auto -mr-1 -mt-1 rounded-full p-1 text-muted hover:text-foreground"
-                                      title="Dismiss"
-                                    >
-                                      <XMarkIcon aria-hidden="true" className="size-4" />
-                                    </button>
+                                    {!isActive ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDismissJob(job)}
+                                        className="ml-auto -mr-1 -mt-1 rounded-full p-1 text-muted hover:text-foreground"
+                                        title="Dismiss"
+                                      >
+                                        <XMarkIcon aria-hidden="true" className="size-4" />
+                                      </button>
+                                    ) : null}
                                   </div>
 
                                   <p className="mt-3 truncate text-sm font-semibold text-foreground">

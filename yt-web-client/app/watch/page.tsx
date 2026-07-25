@@ -1,13 +1,18 @@
 import Image from "next/image";
 import Link from "next/link";
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  PlayIcon,
+} from "@heroicons/react/24/outline";
 import StatusBadge from "@/app/ui/status-badge";
 import UserAvatar from "@/app/ui/user-avatar";
 import { getVideos, type Video } from "@/lib/functions";
 import {
+  getStorageKeyTitle,
   getVideoCreatedAtLabel,
   getVideoDescription,
   getVideoKey,
-  getStorageKeyTitle,
   getVideoState,
   getVideoStateMeta,
   getVideoThumbnailUrl,
@@ -29,49 +34,58 @@ type VideoFeedResult = {
 };
 
 type WatchPageProps = {
-  searchParams: Promise<{
-    v?: string | string[] | undefined;
-  }>;
+  searchParams: Promise<{ v?: string | string[] }>;
 };
 
 async function loadVideoFeed(): Promise<VideoFeedResult> {
   try {
-    const videos = await getVideos();
-    return { videos, errorMessage: null };
+    return { videos: await getVideos(), errorMessage: null };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to load videos from Firebase Functions.";
-
-    return { videos: [], errorMessage: message };
+    return {
+      videos: [],
+      errorMessage:
+        error instanceof Error ? error.message : "Unable to load videos from Firebase Functions.",
+    };
   }
 }
 
 function getSortRank(video: Video) {
-  const state = getVideoState(video);
   const ranks: Record<VideoState, number> = {
     ready: 0,
     processing: 1,
-    failed: 2,
-    queued: 3,
+    queued: 2,
+    failed: 3,
   };
 
-  return ranks[state];
+  return ranks[getVideoState(video)];
 }
 
-function renderPlayAffordance(label: string) {
+function EmptyWatchState() {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/75 bg-white/92 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-card">
-      <span className="play-circle-pulse inline-flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full bg-brand text-white">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 12 12"
-          className="h-2 w-2 translate-x-[0.5px] fill-current"
+    <section className="grid min-h-[65dvh] place-items-center border-b border-line py-16 text-center">
+      <div>
+        <span className="mx-auto inline-grid size-12 place-items-center rounded-full bg-brand text-white">
+          <PlayIcon aria-hidden="true" className="ml-0.5 size-5" strokeWidth={2} />
+        </span>
+        <p className="mt-6 font-mono text-sm uppercase tracking-wide text-brand-ink">
+          Nothing selected
+        </p>
+        <h1 className="mx-auto mt-4 max-w-[16ch] text-balance text-4xl font-medium tracking-tight sm:text-5xl">
+          Choose a finished upload to start watching.
+        </h1>
+        <p className="mx-auto mt-5 max-w-[48ch] text-pretty text-lg text-muted sm:text-base">
+          The library keeps processed work and pipeline state together, so you always know what is
+          ready and what is still moving.
+        </p>
+        <Link
+          href="/#library"
+          className="mt-8 inline-flex items-center gap-2 rounded-lg bg-brand py-2 pl-3 pr-2.5 text-sm font-medium text-white transition-[scale,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.96]"
         >
-          <path d="M3 2.3v7.4L9 6 3 2.3Z" />
-        </svg>
-      </span>
-      {label}
-    </span>
+          Browse the library
+          <ArrowUpRightIcon aria-hidden="true" className="size-4" strokeWidth={2} />
+        </Link>
+      </div>
+    </section>
   );
 }
 
@@ -86,174 +100,135 @@ export default async function Watch({ searchParams }: WatchPageProps) {
     typeof selectedFilename === "string"
       ? orderedVideos.find((video) => video.filename === selectedFilename) ?? null
       : null;
-  const currentVideoMeta = currentVideo ? getVideoStateMeta(currentVideo) : null;
   const relatedVideos = orderedVideos
     .filter(isPlayableVideo)
     .filter((video) => video.filename !== selectedFilename)
-    .slice(0, 4);
+    .slice(0, 5);
   const canPlaySelectedVideo =
     typeof selectedFilename === "string" && (!currentVideo || isPlayableVideo(currentVideo));
+  const currentMeta = currentVideo ? getVideoStateMeta(currentVideo) : null;
   const title = currentVideo ? getVideoTitle(currentVideo) : getStorageKeyTitle(selectedFilename);
   const description = currentVideo
     ? getVideoDescription(currentVideo)
-    : "Metadata was not found for this storage key, but the page can still attempt to stream the processed object directly from Cloud Storage.";
-  const stateTone = currentVideoMeta?.tone ?? "neutral";
-  const stateLabel = currentVideoMeta?.label ?? "Direct playback";
-  const currentThumbnailUrl = currentVideo ? getVideoThumbnailUrl(currentVideo) : "/thumbnail.svg";
-  const currentUploaderName = currentVideo ? getVideoUploaderName(currentVideo) : null;
-  const currentCreatedAtLabel = currentVideo ? getVideoCreatedAtLabel(currentVideo) : null;
-  const qualityLabel = canPlaySelectedVideo ? "360p" : "Pending";
-  const formatLabel = canPlaySelectedVideo ? "MP4" : "\u2014";
+    : "VideoX found the processed storage object even though its richer Firestore metadata was unavailable.";
+  const uploaderName = currentVideo ? getVideoUploaderName(currentVideo) : null;
+  const createdAtLabel = currentVideo ? getVideoCreatedAtLabel(currentVideo) : null;
 
   return (
     <main
-      id="top"
-      className="mx-auto flex min-h-[calc(100vh-72px)] w-full max-w-[76rem] flex-col px-5 pt-20 pb-16 sm:px-6 lg:px-8"
+      id="main-content"
+      className="isolate mx-auto w-full max-w-[90rem] px-4 pb-20 pt-7 sm:px-6 sm:pt-10 lg:px-8"
     >
       <Link
         href="/#library"
-        className="inline-flex items-center gap-2 text-sm font-semibold text-muted hover:text-foreground"
+        className="inline-flex min-h-10 items-center gap-2 rounded-lg pr-2 text-base text-muted transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.96] sm:text-sm"
       >
-        <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
-          <path
-            fillRule="evenodd"
-            d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z"
-            clipRule="evenodd"
-          />
-        </svg>
+        <ArrowLeftIcon aria-hidden="true" className="size-4" strokeWidth={1.5} />
         Back to library
       </Link>
 
       {typeof selectedFilename !== "string" ? (
-        <section className="mt-6 rounded-[2.25rem] border border-dashed border-line bg-surface px-6 py-12 text-center shadow-panel sm:px-10">
-          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-brand-soft">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-10 w-10 text-brand">
-              <path
-                d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"
-                fill="currentColor"
-                opacity="0.2"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-brand-ink">
-            Watch Page
-          </p>
-          <h1 className="mt-4 font-display text-4xl tracking-[-0.04em] text-foreground sm:text-5xl">
-            Select an upload from the library first.
-          </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted">
-            This screen is meant to play the processed artifact while keeping the status and
-            metadata close by. Start from the home feed so the route includes a video id.
-          </p>
-          <Link
-            href="/#library"
-            className="mt-8 inline-flex rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white shadow-card hover:-translate-y-0.5 hover:bg-brand-ink"
-          >
-            Return to library
-          </Link>
-        </section>
+        <EmptyWatchState />
       ) : (
-        <section className="mt-6 grid gap-10 xl:grid-cols-[minmax(0,1.55fr)_21rem]">
-          <div className="min-w-0">
+        <div className="mt-6 grid gap-12 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-8">
+          <section className="min-w-0">
             {canPlaySelectedVideo ? (
-              <article className="overflow-hidden rounded-[2rem] border-t-4 border-brand bg-surface-strong shadow-panel">
-                <div className="bg-media-surface">
-                  <video
-                    controls
-                    poster={currentThumbnailUrl}
-                    src={videoPrefix + selectedFilename}
-                    className="aspect-video w-full bg-black"
-                  />
-                </div>
-              </article>
+              <div className="overflow-hidden rounded-2xl bg-black shadow-panel outline -outline-offset-1 outline-white/10">
+                <video
+                  controls
+                  poster={currentVideo ? getVideoThumbnailUrl(currentVideo) : "/thumbnail.svg"}
+                  src={videoPrefix + selectedFilename}
+                  className="aspect-video w-full bg-black"
+                />
+              </div>
             ) : (
-              <article className="rounded-[2rem] bg-surface-strong p-6 shadow-panel">
-                <StatusBadge tone={stateTone}>{stateLabel}</StatusBadge>
-                <h1 className="mt-4 font-display text-3xl tracking-[-0.03em] text-foreground">
-                  This upload does not have a processed output yet.
-                </h1>
-                <p className="mt-4 text-sm leading-relaxed text-muted sm:text-base">
-                  The player stays unavailable until the worker produces a finished artifact. The
-                  page still keeps the status and metadata visible so you can tell whether the
-                  upload is processing, queued, or failed.
-                </p>
-              </article>
+              <div className="grid aspect-video place-items-center rounded-2xl bg-surface-strong p-8 text-center shadow-card">
+                <div>
+                  <StatusBadge tone={currentMeta?.tone ?? "neutral"}>
+                    {currentMeta?.label ?? "Not ready"}
+                  </StatusBadge>
+                  <h1 className="mx-auto mt-5 max-w-[22ch] text-balance text-3xl font-medium tracking-tight">
+                    This upload does not have a finished output yet.
+                  </h1>
+                  <p className="mx-auto mt-4 max-w-[52ch] text-pretty text-base text-muted">
+                    The player will become available after the worker writes the processed artifact.
+                    Its current pipeline state remains visible in the library.
+                  </p>
+                </div>
+              </div>
             )}
 
-            <div className="mt-6">
-              <h1 className="max-w-3xl font-display text-3xl leading-tight tracking-[-0.03em] text-foreground sm:text-4xl">
+            <div className="border-b border-line pb-8 pt-7">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="font-mono text-sm uppercase tracking-wide text-brand-ink">
+                  Now showing
+                </p>
+                <StatusBadge tone={currentMeta?.tone ?? "neutral"}>
+                  {currentMeta?.label ?? "Direct playback"}
+                </StatusBadge>
+              </div>
+
+              <h1 className="mt-4 max-w-[24ch] text-balance text-4xl font-medium tracking-tight sm:text-5xl">
                 {title}
               </h1>
 
-              {currentVideo && currentUploaderName ? (
-                <div className="mt-5 flex items-center gap-3">
-                  <UserAvatar
-                    displayName={currentVideo.uploaderDisplayName}
-                    email={currentVideo.uploaderEmail}
-                    photoUrl={currentVideo.uploaderPhotoUrl}
-                    className="h-10 w-10 border-line/60 bg-background text-xs shadow-none"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-base font-semibold text-foreground">
-                      {currentUploaderName}
-                    </p>
-                    {currentCreatedAtLabel ? (
-                      <p className="truncate text-sm text-muted">{currentCreatedAtLabel}</p>
-                    ) : null}
+              <div className="mt-6 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                {currentVideo && uploaderName ? (
+                  <div className="flex min-w-0 items-center gap-3">
+                    <UserAvatar
+                      displayName={currentVideo.uploaderDisplayName}
+                      email={currentVideo.uploaderEmail}
+                      photoUrl={currentVideo.uploaderPhotoUrl}
+                      className="size-9 border-0 bg-surface-muted text-xs shadow-none sm:size-9"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-medium text-foreground sm:text-sm">
+                        {uploaderName}
+                      </p>
+                      {createdAtLabel ? (
+                        <p className="truncate text-base text-muted sm:text-sm">{createdAtLabel}</p>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              ) : currentCreatedAtLabel ? (
-                <p className="mt-5 text-sm text-muted">{currentCreatedAtLabel}</p>
-              ) : null}
-
-              <p className="mt-5 max-w-4xl text-sm leading-relaxed text-muted sm:text-base">
-                {description}
-              </p>
-
-              <p className="mt-5 flex flex-wrap items-center gap-x-2 text-sm text-muted">
-                <span className="font-semibold text-foreground">{qualityLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-foreground">{formatLabel}</span>
-                {currentCreatedAtLabel ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>Uploaded {currentCreatedAtLabel}</span>
-                  </>
                 ) : null}
-              </p>
 
-              <details className="mt-4 rounded-[1.5rem] bg-background/60 px-5 py-4">
-                <summary className="cursor-pointer select-none text-[11px] font-semibold uppercase tracking-[0.18em] text-muted hover:text-foreground">
+                <p className="font-mono text-sm text-muted">
+                  {canPlaySelectedVideo ? "360P / MP4" : "OUTPUT PENDING"}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-8 py-8 md:grid-cols-[minmax(0,1fr)_16rem]">
+              <div>
+                <p className="font-mono text-sm uppercase tracking-wide text-muted">About</p>
+                <p className="mt-3 max-w-[68ch] text-pretty text-lg text-muted sm:text-base">
+                  {description}
+                </p>
+              </div>
+
+              <details className="group self-start border-t border-line">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-3 text-base font-medium text-foreground sm:text-sm">
                   Technical details
+                  <span
+                    aria-hidden="true"
+                    className="text-muted transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-open:rotate-45"
+                  >
+                    +
+                  </span>
                 </summary>
-                <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+                <dl className="space-y-4 border-t border-line py-4">
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+                    <dt className="font-mono text-sm uppercase tracking-wide text-muted">
                       Storage key
                     </dt>
-                    <dd className="mt-2 break-all font-mono text-[12px] leading-5 text-foreground/65">
+                    <dd className="mt-1 break-all font-mono text-sm text-foreground/70">
                       {selectedFilename}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                      Metadata source
-                    </dt>
-                    <dd className="mt-2 text-sm text-foreground/65">
-                      {currentVideo ? "Firestore document" : "Storage fallback"}
-                    </dd>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                      Delivery
-                    </dt>
-                    <dd className="mt-2 text-sm text-foreground/65">
-                      {canPlaySelectedVideo
-                        ? "Processed object from Cloud\u00a0Storage"
-                        : "Processed output is not ready yet"}
+                    <dt className="font-mono text-sm uppercase tracking-wide text-muted">Source</dt>
+                    <dd className="mt-1 text-base text-foreground/70 sm:text-sm">
+                      {currentVideo ? "Firestore + Cloud Storage" : "Cloud Storage fallback"}
                     </dd>
                   </div>
                 </dl>
@@ -261,105 +236,79 @@ export default async function Watch({ searchParams }: WatchPageProps) {
             </div>
 
             {!currentVideo ? (
-              <div className="mt-6 rounded-[1.5rem] bg-brand-soft px-5 py-4 text-sm leading-6 text-brand-ink">
-                Playback can still be attempted from a known storage key even when the richer feed
-                metadata is unavailable.
+              <div className="border-l-2 border-brand bg-brand-soft px-4 py-3 text-base text-brand-ink sm:text-sm">
+                Playback is using a known storage key because the feed metadata is unavailable.
               </div>
             ) : null}
 
             {errorMessage ? (
-              <div className="mt-6 rounded-[1.5rem] bg-danger-soft px-5 py-4 text-sm leading-6 text-danger">
+              <div className="mt-4 border-l-2 border-danger bg-danger-soft px-4 py-3 text-base text-danger sm:text-sm">
                 Related metadata unavailable: {errorMessage}
               </div>
             ) : null}
+          </section>
 
-          </div>
-
-          <aside className="min-w-0 xl:pt-2">
+          <aside className="min-w-0 xl:pt-1">
             <div className="xl:sticky xl:top-24">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">
-                Related
-              </h2>
+              <div className="flex items-center justify-between border-b border-line pb-3">
+                <h2 className="font-mono text-sm uppercase tracking-wide text-muted">Up next</h2>
+                <p className="tabular-nums text-sm text-muted">{relatedVideos.length}</p>
+              </div>
 
               {relatedVideos.length === 0 ? (
-                <div className="mt-4 rounded-[1.5rem] bg-surface-muted px-5 py-5 text-center">
-                  <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-brand-soft">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-5 w-5 text-brand">
-                      <path
-                        d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"
-                        fill="currentColor"
-                        opacity="0.2"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </div>
-                  <p className="text-sm leading-6 text-muted">
-                    More processed uploads will appear here as the library fills out.
-                  </p>
-                </div>
+                <p className="py-6 text-pretty text-base text-muted sm:text-sm">
+                  More finished uploads will appear here as the library grows.
+                </p>
               ) : (
-                <div className="mt-4 space-y-3">
-                  {relatedVideos.map((video) => {
-                    const uploaderName = getVideoUploaderName(video);
-                    const createdAtLabel = getVideoCreatedAtLabel(video);
-                    const thumbnailUrl = getVideoThumbnailUrl(video);
+                <ul role="list" className="divide-y divide-line">
+                  {relatedVideos.map((video, index) => {
+                    const relatedUploader = getVideoUploaderName(video);
+                    const relatedDate = getVideoCreatedAtLabel(video);
 
                     return (
-                      <Link
-                        key={getVideoKey(video)}
-                        href={{ pathname: "/watch", query: { v: video.filename } }}
-                        className="group flex gap-4 rounded-[1.4rem] p-2 transition duration-200 hover:bg-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 active:scale-[0.985]"
-                      >
-                        <div className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-[1rem] bg-media-surface shadow-sm">
-                          <div className="absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
-                          <Image
-                            src={thumbnailUrl}
-                            alt={getVideoTitle(video)}
-                            fill
-                            className="object-cover transition duration-300 group-hover:scale-[1.03]"
-                          />
-                          <div className="absolute bottom-2 right-2 z-10 opacity-0 transition group-hover:opacity-100">
-                            {renderPlayAffordance("Watch")}
+                      <li key={getVideoKey(video)}>
+                        <Link
+                          href={{ pathname: "/watch", query: { v: video.filename } }}
+                          className="group grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.96]"
+                        >
+                          <div className="relative aspect-video overflow-hidden rounded-lg bg-media-surface">
+                            <Image
+                              src={getVideoThumbnailUrl(video)}
+                              alt=""
+                              fill
+                              className="object-cover outline -outline-offset-1 outline-white/10 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:group-hover:scale-[1.025]"
+                            />
                           </div>
-                        </div>
-
-                        <div className="min-w-0">
-                          <p className="line-clamp-2 text-sm font-semibold leading-6 text-foreground">
-                            {getVideoTitle(video)}
-                          </p>
-                          {uploaderName || createdAtLabel ? (
-                            <p className="mt-1 truncate text-sm text-muted">
-                              {[uploaderName, createdAtLabel].filter(Boolean).join(" \u2022 ")}
+                          <div className="min-w-0">
+                            <p className="font-mono text-sm text-brand-ink">
+                              {String(index + 1).padStart(2, "0")}
                             </p>
-                          ) : null}
-                          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted">
-                            {getVideoDescription(video)}
-                          </p>
-                        </div>
-                      </Link>
+                            <h3 className="mt-1 line-clamp-2 text-balance text-base font-medium text-foreground sm:text-sm">
+                              {getVideoTitle(video)}
+                            </h3>
+                            {relatedUploader || relatedDate ? (
+                              <p className="mt-1 truncate text-base text-muted sm:text-sm">
+                                {[relatedUploader, relatedDate].filter(Boolean).join(" · ")}
+                              </p>
+                            ) : null}
+                          </div>
+                        </Link>
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               )}
 
               <Link
                 href="/#library"
-                className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-foreground"
+                className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg pr-2 text-base font-medium text-muted transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.96] sm:text-sm"
               >
-                View the full library
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5">
-                  <path
-                    fillRule="evenodd"
-                    d="M3 10a.75.75 0 0 1 .75-.75h10.638l-3.96-4.158a.75.75 0 1 1 1.08-1.04l5.25 5.5a.75.75 0 0 1 0 1.08l-5.25 5.5a.75.75 0 1 1-1.08-1.04l3.96-4.158H3.75A.75.75 0 0 1 3 10Z"
-                    clipRule="evenodd"
-                  />
-                </svg>
+                View full library
+                <ArrowUpRightIcon aria-hidden="true" className="size-4" strokeWidth={2} />
               </Link>
             </div>
           </aside>
-        </section>
+        </div>
       )}
     </main>
   );

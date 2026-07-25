@@ -9,8 +9,6 @@ import {
   getVideoKey,
   getVideoState,
   getVideoStateMeta,
-  getVideoStorageKey,
-  getStorageKeyDisplay,
   getVideoThumbnailUrl,
   getVideoTitle,
   getVideoUploaderName,
@@ -20,7 +18,12 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const toneAccentClassNames: Record<StatusTone, string> = {
+type VideoFeedResult = {
+  videos: Video[];
+  errorMessage: string | null;
+};
+
+const toneBarClassNames: Record<StatusTone, string> = {
   brand: "bg-brand",
   ready: "bg-ready",
   pending: "bg-pending",
@@ -28,92 +31,91 @@ const toneAccentClassNames: Record<StatusTone, string> = {
   neutral: "bg-line-strong",
 };
 
-type VideoFeedResult = {
-  videos: Video[];
-  errorMessage: string | null;
-};
-
 async function loadVideoFeed(): Promise<VideoFeedResult> {
   try {
-    const videos = await getVideos();
-    return { videos, errorMessage: null };
+    return { videos: await getVideos(), errorMessage: null };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to load videos from Firebase Functions.";
-
-    return { videos: [], errorMessage: message };
+    return {
+      videos: [],
+      errorMessage:
+        error instanceof Error ? error.message : "Unable to load videos from Firebase Functions.",
+    };
   }
 }
 
 function getSortRank(video: Video) {
-  const state = getVideoState(video);
   const ranks: Record<VideoState, number> = {
     ready: 0,
     processing: 1,
-    failed: 2,
-    queued: 3,
+    queued: 2,
+    failed: 3,
   };
 
-  return ranks[state];
+  return ranks[getVideoState(video)];
 }
 
-function renderSummaryStat(label: string, value: number, toneClassName: string) {
+function PlayMark({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="rounded-[1.4rem] border border-line/80 bg-surface-strong p-4 shadow-card">
-      <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted">{label}</p>
-      <p className={`mt-3 text-3xl font-semibold tracking-tight ${toneClassName}`}>{value}</p>
-    </div>
-  );
-}
-
-function renderPlayAffordance(label: string) {
-  return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-white/75 bg-white/92 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-card">
-      <span className="play-circle-pulse inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand text-white">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 12 12"
-          className="h-2.5 w-2.5 translate-x-[0.5px] fill-current"
-        >
-          <path d="M3 2.3v7.4L9 6 3 2.3Z" />
-        </svg>
-      </span>
-      {label}
+    <span
+      className={[
+        "play-circle-pulse inline-grid place-items-center rounded-full bg-brand text-white",
+        compact ? "size-8" : "size-11",
+      ].join(" ")}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 12 12"
+        className={[
+          "translate-x-px fill-current",
+          compact ? "size-3" : "size-4",
+        ].join(" ")}
+      >
+        <path d="M3 2.3v7.4L9 6 3 2.3Z" />
+      </svg>
     </span>
   );
 }
 
-function renderUploaderByline(video: Video, compact = false) {
+function Byline({ video }: { video: Video }) {
   const uploaderName = getVideoUploaderName(video);
   const createdAtLabel = getVideoCreatedAtLabel(video);
 
-  if (!uploaderName) {
-    return createdAtLabel ? (
-      <p className={compact ? "mt-3 text-sm text-muted" : "mt-4 text-sm text-muted"}>
-        {createdAtLabel}
-      </p>
-    ) : null;
+  if (!uploaderName && !createdAtLabel) {
+    return null;
   }
 
   return (
-    <div className={compact ? "mt-3 flex items-center gap-3" : "mt-4 flex items-center gap-3"}>
-      <UserAvatar
-        displayName={video.uploaderDisplayName}
-        email={video.uploaderEmail}
-        photoUrl={video.uploaderPhotoUrl}
-        className={
-          compact
-            ? "h-7 w-7 border-line/60 bg-background text-[10px] shadow-none"
-            : "h-9 w-9 border-line/60 bg-background text-xs shadow-none"
-        }
-      />
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold text-foreground">{uploaderName}</p>
-        {createdAtLabel ? (
-          <p className={compact ? "truncate text-[13px] text-muted" : "truncate text-sm text-muted"}>
-            {createdAtLabel}
-          </p>
-        ) : null}
+    <div className="flex min-w-0 items-center gap-2.5">
+      {uploaderName ? (
+        <UserAvatar
+          displayName={video.uploaderDisplayName}
+          email={video.uploaderEmail}
+          photoUrl={video.uploaderPhotoUrl}
+          className="size-7 border-0 bg-surface-muted text-[0.625rem] shadow-none sm:size-7"
+        />
+      ) : null}
+      <p className="truncate text-base text-muted sm:text-sm">
+        {[uploaderName, createdAtLabel].filter(Boolean).join(" · ")}
+      </p>
+    </div>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: StatusTone;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-line py-3">
+      <p className="text-base text-muted sm:text-sm">{label}</p>
+      <div className="flex items-center gap-2">
+        <span className={`size-1.5 rounded-full ${toneBarClassNames[tone]}`} aria-hidden="true" />
+        <p className="tabular-nums text-base font-medium text-foreground sm:text-sm">{value}</p>
       </div>
     </div>
   );
@@ -123,358 +125,250 @@ export default async function Home() {
   const { videos, errorMessage } = await loadVideoFeed();
   const displayVideos = [...videos].sort((left, right) => getSortRank(left) - getSortRank(right));
   const readyVideos = displayVideos.filter(isPlayableVideo);
-  const processingCount = displayVideos.filter(
-    (video) => getVideoState(video) === "processing" || getVideoState(video) === "queued",
+  const processingCount = displayVideos.filter((video) =>
+    ["processing", "queued"].includes(getVideoState(video)),
   ).length;
   const failedCount = displayVideos.filter((video) => getVideoState(video) === "failed").length;
   const featuredVideo = readyVideos[0] ?? displayVideos[0] ?? null;
-  const featuredVideoMeta = featuredVideo ? getVideoStateMeta(featuredVideo) : null;
-  const featuredStorageKey = featuredVideo ? getVideoStorageKey(featuredVideo) : null;
-  const featuredIsPlayable = featuredVideo ? isPlayableVideo(featuredVideo) : false;
-  const featuredThumbnailUrl = featuredVideo ? getVideoThumbnailUrl(featuredVideo) : "/thumbnail.svg";
+  const featuredPlayable = featuredVideo ? isPlayableVideo(featuredVideo) : false;
+  const featuredMeta = featuredVideo ? getVideoStateMeta(featuredVideo) : null;
 
   return (
     <main
-      id="top"
-      className="mx-auto flex min-h-[calc(100vh-72px)] w-full max-w-[76rem] flex-col px-5 py-6 pb-16 sm:px-6 lg:px-8"
+      id="main-content"
+      className="isolate mx-auto w-full max-w-[90rem] px-4 pb-20 pt-8 sm:px-6 sm:pt-12 lg:px-8 lg:pt-16"
     >
-      <section className="relative overflow-hidden rounded-[2.25rem] border border-line/80 bg-surface px-6 py-8 shadow-panel backdrop-blur-sm sm:px-8 sm:py-10 lg:px-10 lg:py-12">
-        <div className="absolute inset-x-0 top-0 h-48 bg-gradient-to-br from-brand/12 via-transparent to-transparent" />
-        <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_25rem] lg:items-start">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-brand-ink">
-              Video Pipeline Demo
+      <section className="grid gap-10 border-b border-line pb-14 lg:grid-cols-[minmax(0,0.8fr)_minmax(32rem,1.2fr)] lg:items-end lg:gap-16 lg:pb-20">
+        <div className="flex min-w-0 flex-col justify-between">
+          <div>
+            <p className="font-mono text-sm uppercase tracking-wide text-brand-ink">
+              Video infrastructure / 01
             </p>
-            <h1 className="mt-4 max-w-3xl font-display text-[2.8rem] leading-[0.94] tracking-[-0.04em] text-foreground sm:text-5xl lg:text-6xl">
-              Upload directly, track each state, and watch the finished artifact.
+            <h1 className="mt-5 max-w-[14ch] text-balance text-5xl font-medium tracking-tight text-foreground sm:text-6xl lg:text-7xl">
+              From raw file to ready-to-watch.
             </h1>
-            <p className="mt-5 max-w-2xl text-base leading-7 text-muted sm:text-lg">
-              The library stays simple, but the full upload pipeline remains visible from raw ingest
-              through processed playback.
+            <p className="mt-6 max-w-[52ch] text-pretty text-lg text-muted sm:text-base">
+              Upload once. VideoX moves every asset through cloud ingest, processing, thumbnail
+              generation, and finished playback—while keeping each state visible.
             </p>
+          </div>
 
-            <div className="mt-7 flex flex-wrap items-center gap-4">
-              {featuredVideo && isPlayableVideo(featuredVideo) ? (
+          <div className="mt-10 max-w-md">
+            <Metric label="Ready to watch" value={readyVideos.length} tone="ready" />
+            <Metric label="Moving through pipeline" value={processingCount} tone="pending" />
+            <Metric label="Needs attention" value={failedCount} tone="danger" />
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          {featuredVideo ? (
+            <div className="rounded-[1.5rem] bg-surface-strong p-2 shadow-card">
+              {featuredPlayable ? (
                 <Link
                   href={{ pathname: "/watch", query: { v: featuredVideo.filename } }}
-                  className="rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white shadow-card hover:-translate-y-0.5 hover:bg-brand-ink"
+                  className="group relative block overflow-hidden rounded-2xl bg-media-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand active:scale-[0.96]"
                 >
-                  Watch latest output
+                  <Image
+                    src={getVideoThumbnailUrl(featuredVideo)}
+                    alt={getVideoTitle(featuredVideo)}
+                    width={960}
+                    height={540}
+                    priority
+                    className="aspect-video w-full object-cover outline -outline-offset-1 outline-white/10 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:group-hover:scale-[1.015]"
+                  />
+                  <span className="absolute inset-0 bg-linear-to-t from-black/80 via-black/5 to-transparent" />
+                  <span className="absolute bottom-4 left-4 sm:bottom-6 sm:left-6">
+                    <PlayMark />
+                  </span>
+                  <span className="absolute right-4 top-4 sm:right-6 sm:top-6">
+                    <StatusBadge tone={featuredMeta?.tone ?? "neutral"}>
+                      {featuredMeta?.label ?? "Featured"}
+                    </StatusBadge>
+                  </span>
+                  <span className="absolute bottom-4 left-20 right-4 sm:bottom-6 sm:left-24 sm:right-6">
+                    <span className="line-clamp-1 text-xl font-medium tracking-tight text-white sm:text-2xl">
+                      {getVideoTitle(featuredVideo)}
+                    </span>
+                  </span>
                 </Link>
               ) : (
-                <Link
-                  href="#library"
-                  className="rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white shadow-card hover:-translate-y-0.5 hover:bg-brand-ink"
-                >
-                  Browse library
-                </Link>
+                <div className="relative overflow-hidden rounded-2xl bg-media-surface">
+                  <Image
+                    src={getVideoThumbnailUrl(featuredVideo)}
+                    alt={getVideoTitle(featuredVideo)}
+                    width={960}
+                    height={540}
+                    priority
+                    className="aspect-video w-full object-cover opacity-60 outline -outline-offset-1 outline-white/10"
+                  />
+                  <span className="absolute left-4 top-4 sm:left-6 sm:top-6">
+                    <StatusBadge tone={featuredMeta?.tone ?? "neutral"}>
+                      {featuredMeta?.label ?? "In pipeline"}
+                    </StatusBadge>
+                  </span>
+                </div>
               )}
 
-              <Link
-                href="#library"
-                className="text-sm font-semibold text-foreground underline decoration-brand/45 decoration-2 underline-offset-6 hover:text-brand-ink"
-              >
-                Jump to the feed
-              </Link>
-            </div>
-
-            <div className="mt-8 grid gap-4 sm:grid-cols-3">
-              {renderSummaryStat("Ready", readyVideos.length, "text-ready")}
-              {renderSummaryStat("In Pipeline", processingCount, "text-pending")}
-              {renderSummaryStat("Needs Attention", failedCount, "text-danger")}
-            </div>
-          </div>
-
-          {featuredVideo ? (
-            featuredIsPlayable ? (
-              <Link
-                href={{ pathname: "/watch", query: { v: featuredVideo.filename } }}
-                className="group block rounded-[2rem] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 active:scale-[0.985]"
-              >
-                <article className="min-w-0 rounded-[2rem] border border-line/80 bg-surface-strong p-4 shadow-card transition duration-200 group-hover:border-brand/25 group-hover:shadow-panel group-active:border-brand/35">
-                  <div className="relative overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
-                    <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
-                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
-                    <Image
-                      src={featuredThumbnailUrl}
-                      alt={getVideoTitle(featuredVideo)}
-                      width={420}
-                      height={236}
-                      className="aspect-video w-full object-cover opacity-95 transition duration-300 group-hover:scale-[1.03]"
-                    />
-                    <div className="absolute left-3 top-3">
-                      <StatusBadge tone={featuredVideoMeta?.tone ?? "neutral"}>
-                        {featuredVideoMeta?.label ?? "Library item"}
-                      </StatusBadge>
-                    </div>
-                    <div className="absolute bottom-3 right-3">
-                      {renderPlayAffordance("Watch")}
-                    </div>
-                  </div>
-
-                  <div className="px-1 pb-1 pt-5">
-                    <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">
-                      {featuredVideoMeta?.eyebrow ?? "Current focus"}
-                    </p>
-                    <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
-                      {getVideoTitle(featuredVideo)}
-                    </p>
-                    {renderUploaderByline(featuredVideo)}
-                    <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
-                      {getVideoDescription(featuredVideo)}
-                    </p>
-                    <div className="mt-5 flex items-center justify-between gap-4 border-t border-line/70 pt-4">
-                      <p className="text-sm font-semibold text-foreground transition group-hover:text-brand-ink">
-                        {featuredVideoMeta?.action ?? "Open item"}
-                      </p>
-                      {featuredStorageKey ? (
-                        <p className="truncate font-mono text-[11px] text-foreground/60">
-                          {getStorageKeyDisplay(featuredStorageKey)}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                </article>
-              </Link>
-            ) : (
-              <article className="min-w-0 rounded-[2rem] border border-line/80 bg-surface-strong p-4 shadow-card">
-                <div className="relative overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
-                  <div className="absolute inset-0 bg-gradient-to-br from-brand/12 via-white/0 to-media-strong/18" />
-                  <Image
-                    src={featuredThumbnailUrl}
-                    alt={getVideoTitle(featuredVideo)}
-                    width={420}
-                    height={236}
-                    className="aspect-video w-full object-cover opacity-95"
-                  />
-                  <div className="absolute left-3 top-3">
-                    <StatusBadge tone={featuredVideoMeta?.tone ?? "neutral"}>
-                      {featuredVideoMeta?.label ?? "Library item"}
-                    </StatusBadge>
-                  </div>
-                </div>
-
-                <div className="px-1 pb-1 pt-5">
-                  <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">
-                    {featuredVideoMeta?.eyebrow ?? "Current focus"}
+              <div className="flex flex-col gap-4 px-2 pb-2 pt-5 sm:flex-row sm:items-end sm:justify-between sm:px-4 sm:pb-4">
+                <div className="min-w-0">
+                  <p className="font-mono text-sm uppercase tracking-wide text-muted">
+                    Latest output
                   </p>
-                  <p className="mt-2 line-clamp-2 text-2xl font-semibold leading-tight tracking-tight text-foreground">
-                    {getVideoTitle(featuredVideo)}
-                  </p>
-                  {renderUploaderByline(featuredVideo)}
-                  <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">
+                  <p className="mt-2 line-clamp-2 text-pretty text-lg text-muted sm:text-base">
                     {getVideoDescription(featuredVideo)}
                   </p>
-                  <div className="mt-5 flex items-center justify-between gap-4 border-t border-line/70 pt-4">
-                    <p className="text-sm font-semibold text-foreground">
-                      {featuredVideoMeta?.action ?? "Open item"}
-                    </p>
-                    {featuredStorageKey ? (
-                      <p className="truncate font-mono text-[11px] text-foreground/60">
-                        {getStorageKeyDisplay(featuredStorageKey)}
-                      </p>
-                    ) : null}
-                  </div>
                 </div>
-              </article>
-            )
+                <Byline video={featuredVideo} />
+              </div>
+            </div>
           ) : (
-            <article className="rounded-[2rem] border border-dashed border-line bg-surface-strong p-6 shadow-card">
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-ink">
-                First-run state
-              </p>
-              <h2 className="mt-4 font-display text-3xl tracking-[-0.03em] text-foreground">
-                No uploads yet
-              </h2>
-              <p className="mt-4 text-sm leading-6 text-muted">
-                Sign in from the navbar, upload a file, then return here to watch the raw upload
-                move through the pipeline and land in the processed library.
-              </p>
-            </article>
+            <div className="grid min-h-80 place-items-center rounded-[1.5rem] bg-surface-strong p-8 text-center shadow-card">
+              <div>
+                <p className="font-mono text-sm uppercase tracking-wide text-brand-ink">
+                  Awaiting first upload
+                </p>
+                <h2 className="mt-4 text-balance text-3xl font-medium tracking-tight">
+                  Your first frame lands here.
+                </h2>
+                <p className="mx-auto mt-4 max-w-[42ch] text-pretty text-base text-muted">
+                  Sign in, send a video through the upload control, and follow it from raw ingest
+                  to processed playback.
+                </p>
+              </div>
+            </div>
           )}
         </div>
       </section>
 
-      <section id="library" className="-mt-6 scroll-mt-24 sm:-mt-8">
-        <div className="rounded-[2rem] border border-line/80 bg-surface-strong/92 p-6 shadow-panel backdrop-blur-sm sm:p-8">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-3xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted">
-                Upload Library
-              </p>
-              <h2 className="mt-3 font-display text-3xl tracking-[-0.03em] text-foreground sm:text-4xl">
-                Browse every upload without losing the processing context.
-              </h2>
-              <p className="mt-4 text-sm leading-7 text-muted sm:text-base">
-                Processed videos are playable, while in-flight and failed uploads remain visible in
-                the same feed with consistent state styling.
-              </p>
-            </div>
+      <section id="library" className="scroll-mt-24 py-14 lg:py-20">
+        <div className="flex flex-col gap-6 border-b border-line pb-8 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="font-mono text-sm uppercase tracking-wide text-brand-ink">
+              Library / {String(displayVideos.length).padStart(2, "0")}
+            </p>
+            <h2 className="mt-3 max-w-[18ch] text-balance text-4xl font-medium tracking-tight sm:text-5xl">
+              Every upload. Every state.
+            </h2>
+          </div>
+          <p className="max-w-[48ch] text-pretty text-lg text-muted sm:text-base">
+            Finished work stays prominent. In-flight and failed assets remain visible without
+            competing for attention.
+          </p>
+        </div>
 
-            <div className="grid w-full grid-cols-2 gap-3 text-sm lg:max-w-[28rem] xl:max-w-none xl:grid-cols-4">
-              <span className="inline-flex w-full items-center justify-center rounded-full bg-background px-4 py-2 text-foreground shadow-card">
-                Total {displayVideos.length}
-              </span>
-              <StatusBadge
-                tone="ready"
-                className="w-full justify-center px-4 py-2 normal-case tracking-normal text-sm"
-              >
-                Ready {readyVideos.length}
-              </StatusBadge>
-              <StatusBadge
-                tone="pending"
-                className="w-full justify-center px-4 py-2 normal-case tracking-normal text-sm"
-              >
-                In pipeline {processingCount}
-              </StatusBadge>
-              <StatusBadge
-                tone="danger"
-                className="w-full justify-center px-4 py-2 normal-case tracking-normal text-sm"
-              >
-                Failed {failedCount}
-              </StatusBadge>
+        {errorMessage ? (
+          <div className="mt-8 border-l-2 border-danger bg-danger-soft px-4 py-3 text-base text-danger sm:text-sm">
+            Feed unavailable: {errorMessage}
+          </div>
+        ) : null}
+
+        {displayVideos.length === 0 ? (
+          <div className="grid min-h-64 place-items-center border-b border-line text-center">
+            <div>
+              <p className="text-balance text-2xl font-medium tracking-tight">No uploads yet</p>
+              <p className="mx-auto mt-3 max-w-[44ch] text-pretty text-base text-muted">
+                Upload a video to populate the library. Its status will update as the processor
+                creates the final artifact.
+              </p>
             </div>
           </div>
-
-          {errorMessage ? (
-            <div className="mt-8 rounded-[1.75rem] border border-danger/20 bg-danger-soft px-5 py-4 text-sm leading-6 text-danger">
-              Feed unavailable: {errorMessage}
-            </div>
-          ) : null}
-
-          {displayVideos.length === 0 ? (
-            <div className="mt-8 rounded-[2rem] border border-dashed border-line bg-background px-6 py-12 text-center">
-              <h3 className="font-display text-3xl tracking-[-0.03em] text-foreground">
-                Nothing in the library yet
-              </h3>
-              <p className="mx-auto mt-4 max-w-2xl text-sm leading-7 text-muted sm:text-base">
-                Upload a video from the navbar to populate the feed. Once processing finishes, the
-                card shifts from pipeline state to a watchable output artifact.
-              </p>
-            </div>
-          ) : (
-            <div className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-              {displayVideos.map((video) => {
-                const meta = getVideoStateMeta(video);
-                const accentClassName = toneAccentClassNames[meta.tone];
-                const storageKey = getVideoStorageKey(video);
-                const playable = isPlayableVideo(video);
-                const thumbnailUrl = getVideoThumbnailUrl(video);
-                const cardContent = (
-                  <article
-                    className={[
-                      "min-w-0 flex h-full flex-col rounded-[1.9rem] border border-line/80 bg-surface-strong p-4 shadow-card transition duration-200",
-                      playable
-                        ? "group-hover:border-brand/25 group-hover:shadow-panel group-active:border-brand/35"
-                        : "",
-                    ].join(" ")}
-                  >
-                    <div
+        ) : (
+          <ul
+            role="list"
+            className="grid gap-x-5 gap-y-10 pt-8 md:grid-cols-2 xl:grid-cols-3"
+          >
+            {displayVideos.map((video) => {
+              const meta = getVideoStateMeta(video);
+              const playable = isPlayableVideo(video);
+              const content = (
+                <article className="min-w-0">
+                  <div className="relative overflow-hidden rounded-xl bg-media-surface shadow-card">
+                    <Image
+                      src={getVideoThumbnailUrl(video)}
+                      alt={getVideoTitle(video)}
+                      width={640}
+                      height={360}
                       className={[
-                        "h-1.5 w-24 rounded-full transition-all duration-200",
-                        accentClassName,
-                        playable ? "group-hover:w-32" : "",
+                        "aspect-video w-full object-cover outline -outline-offset-1 outline-white/10 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                        playable
+                          ? "motion-safe:group-hover:scale-[1.02]"
+                          : "opacity-55 grayscale-[30%]",
                       ].join(" ")}
                     />
-                    <div className="relative mt-4 overflow-hidden rounded-[1.5rem] border border-line/70 bg-media-surface">
-                      <div className="absolute inset-0 bg-gradient-to-br from-brand/10 via-white/0 to-media-strong/18" />
-                      {playable ? (
-                        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-foreground/18 via-transparent to-transparent opacity-70 transition group-hover:opacity-100" />
-                      ) : null}
-                      <Image
-                        src={thumbnailUrl}
-                        alt={getVideoTitle(video)}
-                        width={360}
-                        height={202}
-                        className={[
-                          "aspect-video w-full object-cover opacity-95 transition duration-300",
-                          playable ? "group-hover:scale-[1.03]" : "",
-                        ].join(" ")}
-                      />
-                      <div className="absolute left-3 top-3">
-                        <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
-                      </div>
-                      {playable ? (
-                        <div className="absolute bottom-3 right-3">
-                          {renderPlayAffordance("Watch")}
-                        </div>
-                      ) : null}
-                    </div>
-
-                    <div className="min-w-0 flex flex-1 flex-col px-1 pb-1 pt-5">
-                      <p className="line-clamp-2 text-xl font-semibold leading-tight text-foreground">
-                        {getVideoTitle(video)}
-                      </p>
-                      {renderUploaderByline(video, true)}
-                      <p className="mt-3 text-sm leading-6 text-muted">{meta.summary}</p>
-                      <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted">
-                        {getVideoDescription(video)}
-                      </p>
-
-                      <div className="mt-auto border-t border-line/70 pt-4">
-                        <p
-                          className={[
-                            "text-sm font-semibold text-foreground transition",
-                            playable ? "group-hover:text-brand-ink" : "",
-                          ].join(" ")}
-                        >
-                          {meta.action}
-                        </p>
-                        {storageKey ? (
-                          <p className="mt-2 truncate font-mono text-[11px] text-foreground/60">
-                            {getStorageKeyDisplay(storageKey)}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  </article>
-                );
-
-                return isPlayableVideo(video) ? (
-                  <Link
-                    key={getVideoKey(video)}
-                    href={{ pathname: "/watch", query: { v: video.filename } }}
-                    className="group block cursor-pointer rounded-[1.9rem] transition duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 active:scale-[0.985]"
-                  >
-                    {cardContent}
-                  </Link>
-                ) : (
-                  <div key={getVideoKey(video)} className="cursor-default">
-                    {cardContent}
+                    <span className="absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-black/70 to-transparent" />
+                    <span className="absolute left-3 top-3">
+                      <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
+                    </span>
+                    {playable ? (
+                      <span className="absolute bottom-3 right-3">
+                        <PlayMark compact />
+                      </span>
+                    ) : null}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+
+                  <div className="pt-4">
+                    <div className={`mb-3 h-0.5 w-8 ${toneBarClassNames[meta.tone]}`} />
+                    <h3 className="line-clamp-2 text-balance text-xl font-medium tracking-tight text-foreground">
+                      {getVideoTitle(video)}
+                    </h3>
+                    <div className="mt-3">
+                      <Byline video={video} />
+                    </div>
+                    <p className="mt-3 line-clamp-2 text-pretty text-base text-muted sm:text-sm">
+                      {getVideoDescription(video)}
+                    </p>
+                    <p className="mt-4 text-base font-medium text-foreground sm:text-sm">
+                      {meta.action}
+                    </p>
+                  </div>
+                </article>
+              );
+
+              return (
+                <li key={getVideoKey(video)}>
+                  {playable ? (
+                    <Link
+                      href={{ pathname: "/watch", query: { v: video.filename } }}
+                      className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand active:scale-[0.96]"
+                    >
+                      {content}
+                    </Link>
+                  ) : (
+                    content
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
-      <section className="mt-12">
-        <div className="rounded-[2.25rem] border border-line/80 bg-surface px-6 py-8 shadow-panel sm:px-8 sm:py-10 lg:px-10">
-          <p className="text-xs font-semibold uppercase tracking-[0.28em] text-brand-ink">
-            Ready for another file
-          </p>
-          <h2 className="mt-4 max-w-2xl font-display text-3xl tracking-[-0.03em] text-foreground sm:text-4xl">
-            Queue the next upload, then come back here to track it.
-          </h2>
-          <p className="mt-4 max-w-2xl text-sm leading-7 text-muted sm:text-base">
-            The upload control resets cleanly now, so you can keep the library open, send another
-            file, and watch the next state transition show up without refreshing the page.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="#top"
-              className="rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white shadow-card hover:-translate-y-0.5 hover:bg-brand-ink"
-            >
-              Go to upload controls
-            </Link>
-            <Link
-              href="#library"
-              className="rounded-full border border-line-strong bg-surface-strong px-5 py-3 text-sm font-semibold text-foreground shadow-card hover:-translate-y-0.5"
-            >
-              Browse the feed
-            </Link>
+      <section
+        id="pipeline"
+        className="scroll-mt-24 border-y border-line py-12 sm:py-14"
+      >
+        <div className="grid gap-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-16">
+          <div>
+            <p className="font-mono text-sm uppercase tracking-wide text-brand-ink">
+              Pipeline / Live
+            </p>
+            <h2 className="mt-3 max-w-[14ch] text-balance text-3xl font-medium tracking-tight sm:text-4xl">
+              Complex underneath. Calm on the surface.
+            </h2>
           </div>
+          <ol className="grid gap-px bg-line sm:grid-cols-3">
+            {[
+              ["01", "Ingest", "Signed URL uploads move directly from the browser to Cloud Storage."],
+              ["02", "Process", "Pub/Sub triggers a Cloud Run worker and Firestore records each state."],
+              ["03", "Deliver", "The finished output and generated thumbnail return to the watch library."],
+            ].map(([number, title, description]) => (
+              <li key={number} className="bg-background p-5 sm:p-6">
+                <p className="font-mono text-sm text-brand-ink">{number}</p>
+                <h3 className="mt-8 text-xl font-medium tracking-tight">{title}</h3>
+                <p className="mt-3 text-pretty text-base text-muted sm:text-sm">{description}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
     </main>

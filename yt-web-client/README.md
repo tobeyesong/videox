@@ -6,7 +6,7 @@ Next.js 16 frontend for VideoX.
 
 - Initializes Firebase Web SDK from `NEXT_PUBLIC_FIREBASE_*` environment variables
 - Supports Google sign-in and sign-out with Firebase Auth
-- Shows an upload action in the navbar for authenticated users
+- Shows an upload action in the navbar only for `toanlam01@gmail.com`
 - Calls the `generateUploadUrl` Firebase callable in `us-west1`
 - Calls the `getVideos` Firebase callable in `us-west1`
 - Uploads the selected video directly from the browser to Cloud Storage with the signed URL
