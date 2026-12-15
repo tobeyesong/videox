@@ -7,6 +7,9 @@
   },
   "scripts": {
     "build": "tsc",
+    "test": "npm run build && node --test tests/access.test.cjs",
+    "test:emulator": "npm run build && node --test tests/firestore.test.cjs",
+    "audit:timestamps": "npm run build && node lib/video-timestamps.js",
     "serve": "npm run build && firebase emulators:start --only functions,auth,firestore",
     "start": "npm run serve",
     "deploy": "firebase deploy --only functions",
@@ -20,7 +23,9 @@
     "firebase-functions": "^7.0.5"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/node": "^20.17.0",
+    "firebase": "^12.9.0",
     "typescript": "^5.7.0"
   }
 }

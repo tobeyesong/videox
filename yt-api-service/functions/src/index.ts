@@ -1,3 +1,4 @@
+import { recentVideos, requireUploader } from "./video-access";
 import { Storage } from "@google-cloud/storage";
 import * as logger from "firebase-functions/logger";
 import * as functions from "firebase-functions/v1";
@@ -28,7 +29,7 @@ function getPositiveNumberEnv(name: string, fallbackValue: number) {
 const rawVideoBucketName = process.env.RAW_VIDEO_BUCKET || "tpl-raw-videos";
 const signedUploadUrlTtlMs = getPositiveNumberEnv("UPLOAD_URL_TTL_MS", 60 * 1000);
 const videoCollectionId = "videos";
-const recentVideosLimit = 20;
+
 const fileExtensionPattern = /^[a-z0-9]+$/i;
 const maxTitleLength = 120;
 const maxDescriptionLength = 5000;
@@ -97,34 +98,6 @@ function getAuthSnapshot(token: Record<string, unknown>) {
   };
 }
 
-function getVideoRecencyTimestamp(video: Video) {
-  if (typeof video.createdAt === "number" && Number.isFinite(video.createdAt)) {
-    return video.createdAt;
-  }
-
-  const timestampPattern = /(\d{6,13})(?=(?:\.[^.]+)?$)/;
-
-  for (const value of [video.id, video.filename]) {
-    if (typeof value !== "string") {
-      continue;
-    }
-
-    const match = value.match(timestampPattern);
-
-    if (!match) {
-      continue;
-    }
-
-    const parsedTimestamp = Number(match[1]);
-
-    if (Number.isFinite(parsedTimestamp)) {
-      return parsedTimestamp;
-    }
-  }
-
-  return 0;
-}
-
 /**
  * Firebase Auth user lifecycle events are still supported through v1 auth triggers.
  * Keep this as v1 until Firebase provides a v2 onCreate/onDelete equivalent.
@@ -164,6 +137,8 @@ export const generateUploadUrl = onCall(
         "The function must be called while authenticated.",
       );
     }
+
+    requireUploader(request.auth.token);
 
     const requestData =
       typeof request.data === "object" && request.data !== null
@@ -232,14 +207,7 @@ export const getVideos = onCall(
     maxInstances: 1,
     region: "us-west1",
   },
-  async (): Promise<Video[]> => {
-    const querySnapshot = await firestore.collection(videoCollectionId).get();
-    return querySnapshot.docs
-      .map((doc) => doc.data() as Video)
-      .sort(
-        (left, right) =>
-          getVideoRecencyTimestamp(right) - getVideoRecencyTimestamp(left),
-      )
-      .slice(0, recentVideosLimit);
-  },
+  async (request): Promise<Video[]> => recentVideos(
+    firestore, request.auth?.uid, process.env.VIDEO_FEED_INDEXED === "true",
+  ),
 );
