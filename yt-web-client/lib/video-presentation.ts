@@ -64,11 +64,11 @@ export function getVideoState(video: Video): VideoState {
     return "processing";
   }
 
-  if (video.status === "processed" || typeof video.filename === "string") {
+  if (typeof video.filename === "string" && video.filename.trim()) {
     return "ready";
   }
 
-  return "queued";
+  return video.status === "processed" ? "failed" : "queued";
 }
 
 export function isPlayableVideo(video: Video): video is Video & { filename: string } {

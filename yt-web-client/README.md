@@ -112,6 +112,8 @@ Pushes to `main` that touch `yt-web-client/` will build a Linux `amd64` image, p
 4. The browser performs a direct `PUT` upload to the raw Cloud Storage bucket.
 5. The upload is tracked in the activity drawer while the processor creates the final video and a generated thumbnail.
 
+The activity drawer checks for remote jobs on sign-in, drawer changes and returning to a visible tab. During active processing the client waits five seconds between completed checks, backs off to one minute after repeated errors, and skips hidden tabs. Work marked as stalled (10 minutes queued or 30 minutes processing) can be refreshed by reopening the drawer. The activity cache is optional. If a transfer is interrupted, check the library before retrying.
+
 ## Current Gaps
 
 - No pagination, ordering, or personalized recommendations in the feed yet
@@ -124,4 +126,4 @@ Pushes to `main` that touch `yt-web-client/` will build a Linux `amd64` image, p
 - `npm run build`: Build for production
 - `npm run start`: Run the production server
 - `npm run lint`: Run ESLint
-- `npm test` runs the review and filtering tests using Node.js 22.13+ with native TypeScript support.
+- `npm test` runs the review, filtering and queue synchronization tests using Node.js 22.13+ with native TypeScript support.

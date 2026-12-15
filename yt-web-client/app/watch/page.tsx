@@ -113,7 +113,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
   const title = currentVideo ? getVideoTitle(currentVideo) : getStorageKeyTitle(selectedFilename);
   const description = currentVideo
     ? getVideoDescription(currentVideo)
-    : "VideoX found the processed storage object even though its richer Firestore metadata was unavailable.";
+    : "Video details are unavailable for this link. The player will try the requested file directly.";
   const uploaderName = currentVideo ? getVideoUploaderName(currentVideo) : null;
   const createdAtLabel = currentVideo ? getVideoCreatedAtLabel(currentVideo) : null;
 
@@ -240,7 +240,7 @@ export default async function Watch({ searchParams }: WatchPageProps) {
 
             {!currentVideo ? (
               <div className="border-l-2 border-brand bg-brand-soft px-4 py-3 text-base text-brand-ink sm:text-sm">
-                Playback is using a known storage key because the feed metadata is unavailable.
+                This video is outside the current feed. Playback depends on the linked file remaining available.
               </div>
             ) : null}
 

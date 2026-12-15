@@ -12,6 +12,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import StatusBadge, { type StatusTone } from "@/app/ui/status-badge";
+import { keepLocalTransfer, persistActivity, syncQueue } from "@/lib/upload-sync";
 import { getUploadUrl, getVideos, putFileToStorage, type Video } from "@/lib/functions";
 import {
   getVideoState,
@@ -189,7 +190,9 @@ function isUploadJob(value: unknown): value is UploadJob {
     typeof candidate.detail === "string" &&
     typeof candidate.fileName === "string" &&
     typeof candidate.id === "string" &&
-    typeof candidate.status === "string" &&
+    ["uploading", "queued", "processing", "ready", "failed"].includes(candidate.status ?? "") &&
+    (candidate.rawStorageKey === undefined || typeof candidate.rawStorageKey === "string") &&
+    (candidate.watchFilename === undefined || typeof candidate.watchFilename === "string") &&
     typeof candidate.title === "string"
   );
 }
@@ -217,7 +220,10 @@ function loadPersistedJobs() {
     return parsedValue
       .filter(isUploadJob)
       .filter((job) => job.createdAt >= cutoffTimestamp)
-      .slice(0, 12);
+      .slice(0, 12)
+      .map((job: UploadJob): UploadJob => job.status === "uploading"
+        ? { ...job, status: "failed", detail: "Transfer interrupted. Check the library before retrying." }
+        : job);
   } catch {
     return [] as UploadJob[];
   }
@@ -252,11 +258,7 @@ function persistDismissedVideoIds(ids: Set<string>) {
     return;
   }
 
-  if (ids.size === 0) {
-    window.localStorage.removeItem(dismissedVideoIdsStorageKey);
-  } else {
-    window.localStorage.setItem(dismissedVideoIdsStorageKey, JSON.stringify([...ids]));
-  }
+  persistActivity(dismissedVideoIdsStorageKey, [...ids]);
 }
 
 function getVideoId(video: Video) {
@@ -357,6 +359,7 @@ function mergeTrackedAndRemoteJobs(
 
     if (typeof existingIndex === "number") {
       const existingJob = mergedJobs[existingIndex];
+      if (keepLocalTransfer(existingJob.status, getVideoState(video))) continue;
 
       mergedJobs[existingIndex] = {
         ...remoteJob,
@@ -383,6 +386,7 @@ export default function Upload({ user }: UploadProps) {
   const router = useRouter();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const inFlight = useRef<Promise<Video[]> | null>(null);
   const previousJobsRef = useRef<UploadJob[]>([]);
   const dismissedVideoIdsRef = useRef<Set<string>>(new Set());
   const [isComposerOpen, setIsComposerOpen] = useState(false);
@@ -401,7 +405,10 @@ export default function Upload({ user }: UploadProps) {
     (job) => job.status === "uploading" || job.status === "queued" || job.status === "processing",
   ).length;
   const failedJobCount = jobs.filter((job) => job.status === "failed").length;
-  const hasTrackedJobs = jobs.some((job) => job.status === "queued" || job.status === "processing");
+  // Stalled jobs still refresh when the owner reopens the drawer or returns to this tab.
+  const hasTrackedJobs = jobs.some(
+    (job) => (job.status === "queued" || job.status === "processing") && !getJobStalledWarning(job),
+  );
   const triggerTone =
     activeJobCount > 0 ? "pending" : failedJobCount > 0 ? "danger" : "neutral";
   const hasClearableJobs = jobs.some(
@@ -426,12 +433,7 @@ export default function Upload({ user }: UploadProps) {
       return;
     }
 
-    if (jobs.length === 0) {
-      window.localStorage.removeItem(uploadJobsStorageKey);
-      return;
-    }
-
-    window.localStorage.setItem(uploadJobsStorageKey, JSON.stringify(jobs));
+    persistActivity(uploadJobsStorageKey, jobs);
   }, [hasHydratedPersistedJobs, jobs]);
 
   const resetInput = () => {
@@ -658,36 +660,20 @@ export default function Upload({ user }: UploadProps) {
   }, [toast]);
 
   useEffect(() => {
-    if (!user?.uid && !hasTrackedJobs) {
-      return;
+    if (!hasHydratedPersistedJobs || (!user?.uid && !hasTrackedJobs)) return;
+
+    // Reuse the current request when opening the drawer or a job changes state.
+    function load() {
+      inFlight.current ??= getVideos().finally(() => { inFlight.current = null; });
+      return inFlight.current;
     }
 
-    let isCancelled = false;
-
-    const syncUploadJobs = async () => {
-      try {
-        const videos = await getVideos();
-
-        if (isCancelled) {
-          return;
-        }
-
-        setJobs((currentJobs) => mergeTrackedAndRemoteJobs(currentJobs, videos, user?.uid, dismissedVideoIdsRef.current));
-      } catch {
-        // Keep the current UI state if metadata polling fails temporarily.
-      }
-    };
-
-    void syncUploadJobs();
-    const intervalId = window.setInterval(() => {
-      void syncUploadJobs();
-    }, 5000);
-
-    return () => {
-      isCancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [hasTrackedJobs, user?.uid]);
+    return syncQueue(load, (videos) => {
+      setJobs((current) =>
+        mergeTrackedAndRemoteJobs(current, videos, user?.uid, dismissedVideoIdsRef.current),
+      );
+    }, hasTrackedJobs);
+  }, [hasHydratedPersistedJobs, hasTrackedJobs, isDrawerOpen, user?.uid]);
 
   useEffect(() => {
     const previousStatuses = new Map(
