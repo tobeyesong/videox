@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Navbar from "./navbar/navbar";
+import { LibraryProvider } from "./ui/library-state";
 
 const bodyFont = Geist({
   subsets: ["latin"],
@@ -33,8 +34,10 @@ export default function RootLayout({
         >
           Skip to content
         </a>
-        <Navbar />
-        {children}
+        <LibraryProvider>
+          <Navbar />
+          {children}
+        </LibraryProvider>
       </body>
     </html>
   );

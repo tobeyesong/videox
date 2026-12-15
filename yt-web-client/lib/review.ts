@@ -3,6 +3,24 @@ export type Progress = { position: number; duration: number };
 export type Review = { notes: Note[]; progress: Progress | null };
 export type LibraryFilter = "All" | "Continue" | "With notes" | "Ready" | "In progress" | "Failed";
 
+export type LibrarySort = "Recent" | "Title A–Z" | "Most notes";
+
+// getVideos already returns the newest uploads first, including legacy files.
+// Stable sorting keeps that feed order when note counts or titles tie.
+export function orderLibrary<T extends { title: string; review?: Review }>(
+  items: T[],
+  sort: LibrarySort,
+) {
+  if (sort === "Title A–Z") {
+    const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+    return [...items].sort((a, b) => collator.compare(a.title, b.title));
+  }
+  if (sort === "Most notes") {
+    return [...items].sort((a, b) => (b.review?.notes.length ?? 0) - (a.review?.notes.length ?? 0));
+  }
+  return items;
+}
+
 export const noteLimit = 240;
 
 export function timestamp(seconds: number) {

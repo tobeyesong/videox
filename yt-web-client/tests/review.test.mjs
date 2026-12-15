@@ -6,6 +6,7 @@ import {
   matchesSearch,
   momentUrl,
   noteLimit,
+  orderLibrary,
   parseReviews,
   parseStart,
   playbackPosition,
@@ -83,4 +84,17 @@ test("search combines creators, titles, and notes while filters respect pipeline
   assert(matchesFilter("In progress", "processing"));
   assert(matchesFilter("Failed", "failed"));
   assert(!matchesFilter("Ready", "processing"));
+});
+
+test("library sorts recent uploads, titles and most annotations without mutating the feed", () => {
+  const feed = [
+    { title: "Shot 10", review: { notes: [{ text: "Cut" }] } },
+    { title: "shot 2" },
+    { title: "Credits", review: { notes: [{ text: "First" }, { text: "Second" }] } },
+    { title: "Test", review: { notes: [{ text: "Check" }] } },
+  ];
+  const titles = (sort) => orderLibrary(feed, sort).map((item) => item.title);
+  assert.deepEqual(titles("Most notes"), ["Credits", "Shot 10", "Test", "shot 2"]);
+  assert.deepEqual(titles("Title A–Z"), ["Credits", "shot 2", "Shot 10", "Test"]);
+  assert.deepEqual(titles("Recent"), ["Shot 10", "shot 2", "Credits", "Test"]);
 });

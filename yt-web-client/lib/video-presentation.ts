@@ -177,13 +177,16 @@ export function getVideoThumbnailUrl(video: Video) {
 }
 
 export function getVideoCreatedAtLabel(video: Video) {
-  if (typeof video.createdAt !== "number" || !Number.isFinite(video.createdAt)) {
-    return null;
-  }
+  const legacyStamp = [video.id, video.filename]
+    .map((key) => key?.match(/(?:^|-)(\d{13})(?:\.[^.]+)?$/)?.[1])
+    .find(Boolean);
+  const createdAt = video.createdAt ?? Number(legacyStamp);
+  if (!Number.isFinite(createdAt) || createdAt <= 0 || createdAt > 8.64e15) return null;
 
   return new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
-  }).format(new Date(video.createdAt));
+    timeZone: "UTC",
+  }).format(new Date(createdAt));
 }
 
 export function getVideoKey(video: Video) {
