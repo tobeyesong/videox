@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import Library from "@/app/ui/library";
 import StatusBadge, { type StatusTone } from "@/app/ui/status-badge";
 import UserAvatar from "@/app/ui/user-avatar";
 import { getVideos, type Video } from "@/lib/functions";
@@ -148,8 +149,8 @@ export default async function Home() {
               From raw file to ready-to-watch.
             </h1>
             <p className="mt-6 max-w-[52ch] text-pretty text-lg text-muted sm:text-base">
-              Upload once. VideoX moves every asset through cloud ingest, processing, thumbnail
-              generation, and finished playback—while keeping each state visible.
+              Upload a video, follow its progress, and review the finished cut. Save timecoded
+              notes or send a link that starts at the exact moment you choose.
             </p>
           </div>
 
@@ -225,14 +226,15 @@ export default async function Home() {
             <div className="grid min-h-80 place-items-center rounded-[1.5rem] bg-surface-strong p-8 text-center shadow-card">
               <div>
                 <p className="font-mono text-sm uppercase tracking-wide text-brand-ink">
-                  Awaiting first upload
+                  {errorMessage ? "Feed unavailable" : "Awaiting first upload"}
                 </p>
                 <h2 className="mt-4 text-balance text-3xl font-medium tracking-tight">
-                  Your first frame lands here.
+                  {errorMessage ? "Unable to load the library." : "Your first frame lands here."}
                 </h2>
                 <p className="mx-auto mt-4 max-w-[42ch] text-pretty text-base text-muted">
-                  Sign in, send a video through the upload control, and follow it from raw ingest
-                  to processed playback.
+                  {errorMessage
+                    ? "Refresh the page to try again."
+                    : "Sign in and upload a video to follow it from ingest to playback."}
                 </p>
               </div>
             </div>
@@ -251,8 +253,8 @@ export default async function Home() {
             </h2>
           </div>
           <p className="max-w-[48ch] text-pretty text-lg text-muted sm:text-base">
-            Finished work stays prominent. In-flight and failed assets remain visible without
-            competing for attention.
+            Search the latest uploads by title, creator, description, or review note.
+            Pick up where you left off on this device.
           </p>
         </div>
 
@@ -260,9 +262,7 @@ export default async function Home() {
           <div className="mt-8 border-l-2 border-danger bg-danger-soft px-4 py-3 text-base text-danger sm:text-sm">
             Feed unavailable: {errorMessage}
           </div>
-        ) : null}
-
-        {displayVideos.length === 0 ? (
+        ) : displayVideos.length === 0 ? (
           <div className="grid min-h-64 place-items-center border-b border-line text-center">
             <div>
               <p className="text-balance text-2xl font-medium tracking-tight">No uploads yet</p>
@@ -273,11 +273,8 @@ export default async function Home() {
             </div>
           </div>
         ) : (
-          <ul
-            role="list"
-            className="grid gap-x-5 gap-y-10 pt-8 md:grid-cols-2 xl:grid-cols-3"
-          >
-            {displayVideos.map((video) => {
+          <Library
+            items={displayVideos.map((video) => {
               const meta = getVideoStateMeta(video);
               const playable = isPlayableVideo(video);
               const content = (
@@ -324,22 +321,22 @@ export default async function Home() {
                 </article>
               );
 
-              return (
-                <li key={getVideoKey(video)}>
-                  {playable ? (
-                    <Link
-                      href={{ pathname: "/watch", query: { v: video.filename } }}
-                      className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand active:scale-[0.96]"
-                    >
-                      {content}
-                    </Link>
-                  ) : (
-                    content
-                  )}
-                </li>
-              );
+              return {
+                id: getVideoKey(video),
+                state: getVideoState(video),
+                filename: playable ? video.filename : null,
+                metadata: [getVideoTitle(video), getVideoUploaderName(video), video.description].join(" "),
+                card: playable ? (
+                  <Link
+                    href={{ pathname: "/watch", query: { v: video.filename } }}
+                    className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand active:scale-[0.96]"
+                  >
+                    {content}
+                  </Link>
+                ) : content,
+              };
             })}
-          </ul>
+          />
         )}
       </section>
 

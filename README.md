@@ -43,6 +43,8 @@ There is no root `package.json`. Each app/service is installed and run from its 
 | Cloud Run video processor | ✅ Implemented |
 | Home video feed | ✅ Implemented |
 | Watch page | ✅ Implemented |
+| Search by title, creator, description or note and filter by upload state | ✅ Implemented |
+| Resume playback, add timecoded review notes and export notes with links | ✅ Implemented locally in the browser |
 | Multi-resolution output / adaptive streaming | ⏳ Pending |
 
 ## Local Development

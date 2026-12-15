@@ -417,7 +417,6 @@ export default function Upload({ user }: UploadProps) {
   useEffect(() => {
     dismissedVideoIdsRef.current = loadDismissedVideoIds();
     // Hydrate browser-owned activity after the client mounts.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setJobs(loadPersistedJobs());
     setHasHydratedPersistedJobs(true);
   }, []);
@@ -704,7 +703,6 @@ export default function Upload({ user }: UploadProps) {
 
       if (job.status === "ready") {
         // Surface a toast only when a background job crosses into a terminal state.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         setToast({
           action: "watch",
           detail: "Processing finished. The watch page is ready.",

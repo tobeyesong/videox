@@ -5,6 +5,8 @@ import {
   ArrowUpRightIcon,
   PlayIcon,
 } from "@heroicons/react/24/outline";
+import ReviewPlayer from "./review-player";
+import { parseStart } from "@/lib/review";
 import StatusBadge from "@/app/ui/status-badge";
 import UserAvatar from "@/app/ui/user-avatar";
 import { getVideos, type Video } from "@/lib/functions";
@@ -34,7 +36,7 @@ type VideoFeedResult = {
 };
 
 type WatchPageProps = {
-  searchParams: Promise<{ v?: string | string[] }>;
+  searchParams: Promise<{ v?: string | string[]; t?: string | string[] }>;
 };
 
 async function loadVideoFeed(): Promise<VideoFeedResult> {
@@ -91,9 +93,10 @@ function EmptyWatchState() {
 
 export default async function Watch({ searchParams }: WatchPageProps) {
   const resolvedSearchParams = await searchParams;
-  const selectedFilename = Array.isArray(resolvedSearchParams.v)
+  const selectedFilename = (Array.isArray(resolvedSearchParams.v)
     ? resolvedSearchParams.v[0]
-    : resolvedSearchParams.v;
+    : resolvedSearchParams.v)?.trim() || undefined;
+  const start = parseStart(resolvedSearchParams.t);
   const { videos, errorMessage } = await loadVideoFeed();
   const orderedVideos = [...videos].sort((left, right) => getSortRank(left) - getSortRank(right));
   const currentVideo =
@@ -133,14 +136,14 @@ export default async function Watch({ searchParams }: WatchPageProps) {
         <div className="mt-6 grid gap-12 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-8">
           <section className="min-w-0">
             {canPlaySelectedVideo ? (
-              <div className="overflow-hidden rounded-2xl bg-black shadow-panel outline -outline-offset-1 outline-white/10">
-                <video
-                  controls
-                  poster={currentVideo ? getVideoThumbnailUrl(currentVideo) : "/thumbnail.svg"}
-                  src={videoPrefix + selectedFilename}
-                  className="aspect-video w-full bg-black"
-                />
-              </div>
+              <ReviewPlayer
+                key={JSON.stringify([selectedFilename, start])}
+                filename={selectedFilename}
+                title={title}
+                start={start}
+                poster={currentVideo ? getVideoThumbnailUrl(currentVideo) : "/thumbnail.svg"}
+                src={videoPrefix + encodeURIComponent(selectedFilename)}
+              />
             ) : (
               <div className="grid aspect-video place-items-center rounded-2xl bg-surface-strong p-8 text-center shadow-card">
                 <div>

@@ -10,13 +10,19 @@ Next.js 16 frontend for VideoX.
 - Calls the `generateUploadUrl` Firebase callable in `us-west1`
 - Calls the `getVideos` Firebase callable in `us-west1`
 - Uploads the selected video directly from the browser to Cloud Storage with the signed URL
-- Renders a basic home feed of processed videos
-- Renders a watch page player from the `?v=` query param and processed bucket config
+- Searches the latest uploads and filters by processing state, saved progress, or notes
+- Supports local review notes, text exports, timestamp links, and resumed playback
 
 ## Current Routes
 
-- `/`: Server-rendered video feed using the first 10 Firestore videos
-- `/watch`: Client-side video player page using the processed file name from `?v=`
+- `/` serves the latest uploads from the existing Firestore feed. Search matches titles, descriptions, creators and local notes.
+- `/watch?v=processed-example.mp4&t=42` opens a clip at 42 seconds. An explicit start time overrides saved progress, including `t=0`.
+
+## Reviewing a clip
+
+Open a finished video and choose **Add note** to pause and capture the current second. Save with Enter or cancel with Escape. Choose a saved note to seek, edit its text, or copy a link to that moment. **Export** downloads a plain-text list containing the notes and their links. Sharing a timestamp link only includes the video key and time.
+
+Notes and progress belong to this browser profile, including on shared devices. They stay on the device across sign-ins. Clearing site data removes them. When browser storage is unavailable, changes last until reload. Finished videos clear their resume position and keep their notes.
 
 ## Prerequisites
 
@@ -118,3 +124,4 @@ Pushes to `main` that touch `yt-web-client/` will build a Linux `amd64` image, p
 - `npm run build`: Build for production
 - `npm run start`: Run the production server
 - `npm run lint`: Run ESLint
+- `npm test` runs the review and filtering tests using Node.js 22.13+ with native TypeScript support.
